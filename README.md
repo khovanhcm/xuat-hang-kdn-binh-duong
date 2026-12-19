@@ -6,10 +6,10 @@ Tiện ích Chrome hỗ trợ xuất hàng Kinh Doanh Ngoài (Mutosi, Sao Việt
 1. Giải nén file zip vào một thư mục cố định, ví dụ `D:\Tool\xuat-hang-kdn`.
 2. Mở Chrome, vào `chrome://extensions`, bật **Developer mode** (góc phải trên).
 3. Bấm **Load unpacked**, chọn thư mục vừa giải nén.
-4. Mở logistic.thegioididong.com, góc phải dưới có nút **KDN ▲**.
+4. Mở logistic.thegioididong.com, góc phải dưới có nút **⚡ Tự động KDN**.
 
 ## Mỗi đợt xuất hàng
-1. Bấm **KDN ▲**, vào tab **Dữ liệu**, chọn cùng lúc các file Excel: TEMPLET (người nhận, PO, DO), LIST SERI (DO → serial), Lệnh CO, Lộ trình. Tool tự nhận dạng từng file.
+1. Bấm **⚡ Tự động KDN**, vào tab **Dữ liệu**, chọn cùng lúc các file Excel: TEMPLET (người nhận, PO, DO), LIST SERI (DO → serial), Lệnh CO, Lộ trình. Tool tự nhận dạng từng file.
 2. **Yêu cầu lấy hàng**: tìm danh sách "Chưa tạo YC", chọn Kho TT phụ trách, bấm "Tick các CO thuộc lộ trình". Sau đó tự bấm Tạo yêu cầu và chọn nhân viên soạn.
 3. Soạn hàng, chia hàng trên app DMX WORK / MWG WHS: làm tay như bình thường.
 4. **Kiểm hàng theo pallet** (TMSDeliveryPallet): tool tự đọc mã DO ở dòng "Nơi nhận", bấm "Tự nhập serial". Đủ serial thì tool bấm "Hoàn tất kiểm hàng" (tắt được trong Cài đặt). Anh/chị tự bấm **Hoàn tất bàn giao**.

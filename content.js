@@ -183,7 +183,7 @@
   root.innerHTML = `<style>
   :host{all:initial}
   *{box-sizing:border-box;font-family:system-ui,"Segoe UI",sans-serif}
-  .fab{position:fixed;right:16px;bottom:16px;z-index:2147483646;background:#16288a;color:#ffd200;border:0;border-radius:24px;padding:10px 16px;font:700 14px system-ui;cursor:pointer;box-shadow:0 4px 14px #0005}
+  .fab{position:fixed;right:16px;bottom:16px;font-size:15px!important;z-index:2147483646;background:#16288a;color:#ffd200;border:0;border-radius:24px;padding:10px 16px;font:700 14px system-ui;cursor:pointer;box-shadow:0 4px 14px #0005}
   .pn{position:fixed;right:16px;bottom:64px;z-index:2147483647;width:380px;max-height:78vh;display:flex;flex-direction:column;background:#fff;color:#0d1640;border-radius:14px;box-shadow:0 10px 40px #0006;font-size:14px;overflow:hidden}
   .hd{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #e3e7f3}
   .hd img{height:30px;border-radius:5px}.hd b{flex:1;font-size:14px}.hd button{background:none;border:0;font-size:20px;cursor:pointer;color:#5a6488}
@@ -200,7 +200,7 @@
   .log div{padding:2px 0}.ok{color:#1a7f4b}.err{color:#c2255c}
   .chk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}.chk input{width:auto}
   </style>
-  <button class="fab" id="fab">KDN ▲</button>
+  <button class="fab" id="fab">⚡ Tự động KDN</button>
   <div class="pn" id="pn" hidden>
     <div class="hd"><img id="logo" alt="Thợ Điện máy XANH"><b>Xuất hàng KDN Bình Dương</b><button id="x" title="Đóng">×</button></div>
     <div class="tabs"><button data-t="page" class="on">Trang này</button><button data-t="data">Dữ liệu</button><button data-t="set">Cài đặt</button></div>
