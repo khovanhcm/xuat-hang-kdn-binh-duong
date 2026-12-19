@@ -11,8 +11,8 @@
 
   const KEY = 'kdn-xuat-hang';
   const DEF_SET = { ncc: 'Mutosi', khoXuat: '50439', nvSoan: '83281', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoIn: '50439', banIn: 1, sheetUrl: '' };
-  let S = { templet: [], seri: {}, co: [], route: {}, done: {}, track: [], set: { ...DEF_SET }, files: {} };
-  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d) S = { ...S, ...d, set: { ...DEF_SET, ...(d.set || {}) }, done: d.done || {}, track: d.track || [] }; } catch (e) {}
+  let S = { templet: [], seri: {}, co: [], route: {}, done: {}, track: [], hist: [], set: { ...DEF_SET }, files: {} };
+  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d) S = { ...S, ...d, set: { ...DEF_SET, ...(d.set || {}) }, done: d.done || {}, track: d.track || [], hist: d.hist || [] }; } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const norm = s => String(s ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
@@ -108,7 +108,9 @@
           <button class="btn" id="trpo">Gửi data file PO đã nạp lên tracking</button>
           <button class="btn" id="trsend">Gửi kết quả pallet đã chạy lên tracking</button>
           <button class="btn g" id="trcopy">Copy toàn bộ (dán vào Excel/Sheet)</button>
-          <button class="btn g" id="trclr">Xoá các dòng đã gửi</button></div>
+          <button class="btn g" id="trclr">Xoá các dòng đã gửi</button>
+          <div class="f" style="margin-top:6px">Tự up: nạp file PO là tự gửi lên tracking; chạy xong Lượt 2 tự gửi kết quả pallet.</div></div>
+        <div class="box"><h4>Lịch sử up lên tracking (trên máy này)</h4><div id="hist"></div><button class="btn g" id="hclr">Xoá lịch sử</button></div>
       </div>
       <div data-p="data" hidden>
         <label>Chọn cùng lúc các file Excel: PO phân tuyến/TEMPLET, LIST SERI, Lệnh CO, Kế hoạch chốt</label>
@@ -148,16 +150,19 @@
     Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) e.value = S.set[k]; });
     const nw = S.track.filter(r => !r.sent).length;
     $('trinfo').innerHTML = `Đã ghi nhận <b>${S.track.length}</b> pallet · chưa gửi lên sheet: <b>${nw}</b>${S.set.sheetUrl ? '' : '<br>Chưa có link Apps Script (tab Cài đặt).'}`;
+    $('hist').innerHTML = S.hist.length ? `<table><thead><tr><th>Thời gian</th><th>Nội dung</th><th>Dòng</th><th>Kết quả</th></tr></thead><tbody>${S.hist.map(h => `<tr><td>${esc(h.at)}</td><td>${esc(h.kind)}<div class="f">${esc(h.file)}</div></td><td>${h.n}</td><td class="${h.ok ? 'ok' : 'err'}">${esc(h.res)}</td></tr>`).join('')}</tbody></table>` : '<div class="f">Chưa có lần nào.</div>';
     $('pdflist').innerHTML = pdfFiles.map((f, i) => `<div class="f">${i + 1}. ${esc(f.name)}</div>`).join('');
     $('pdfgo').disabled = pdfFiles.length < 1;
   }
 
   $('files').onchange = async e => {
+    const before = S.files.templet;
     for (const file of e.target.files) {
       try { await needXLSX(); const r = parseFile(file.name, XLSX.read(await file.arrayBuffer(), { type: 'array' })); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
       catch (er) { log(`${file.name}: lỗi ${er.message}`, 'err'); }
     }
     save(); renderAll(); e.target.value = '';
+    if (S.files.templet && S.files.templet !== before && S.templet.length) { log('Tự up data file PO lên tracking…'); await upload('File PO', S.files.templet, poRows()); }
   };
   $('clr').onclick = () => { S = { ...S, templet: [], seri: {}, co: [], route: {}, files: {} }; save(); renderAll(); };
   $('sv').onclick = () => { Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) S.set[k] = e.type === 'number' ? +e.value : e.value.trim(); }); save(); log('Đã lưu cài đặt.', 'ok'); };
@@ -194,26 +199,29 @@
     if (j && !j.ok) throw new Error(j.error || 'Apps Script báo lỗi');
     return j && j.result ? j.result.join(' · ') : 'đã gửi';
   }
+  async function upload(kind, file, rows) {
+    const at = new Date().toLocaleString('vi-VN');
+    const h = { at, kind, file, n: rows.length, ok: false, res: '' };
+    if (!S.set.sheetUrl) h.res = 'Chưa có link Apps Script (tab Cài đặt)';
+    else try { h.res = await post(rows); h.ok = true; } catch (e) { h.res = 'Lỗi: ' + e.message; }
+    S.hist.unshift(h); S.hist = S.hist.slice(0, 60); save(); renderAll();
+    log(`Up tracking · ${kind}: ${h.res}`, h.ok ? 'ok' : 'err');
+    return h.ok;
+  }
+  const poRows = () => S.templet.map(t => ({ ncc: S.set.ncc, ngayBk: t.ngayBk || '', po: t.po, kho: t.kho, tenkho: t.ten, diachi: t.diachi || '', tinh: t.tinh || '', do: t.do, pxk: t.pxk, hd: t.hd || '', masp: t.masp || '', tensp: t.tensp || '', sl: t.qty, kg: (S.set.w || 0) * t.qty, hanpo: t.hanpo || '', ktt: S.route[t.kho] || '' }));
+  $('hclr').onclick = () => { S.hist = []; save(); renderAll(); };
   $('trpo').onclick = async () => {
     if (!S.templet.length) return log('Chưa nạp file PO phân tuyến/TEMPLET (tab Dữ liệu).', 'err');
     if (!S.set.sheetUrl) return log('Chưa có link Apps Script (tab Cài đặt).', 'err');
-    if (!confirm(`Gửi ${S.templet.length} DO của file PO lên file tracking ${S.set.ncc}?\nDO đã có trong tracking sẽ chỉ điền thêm ô trống.`)) return;
-    try {
-      $('trpo').disabled = true; log(`Đang gửi ${S.templet.length} DO lên tracking…`);
-      const rows = S.templet.map(t => ({ ncc: S.set.ncc, ngayBk: t.ngayBk || '', po: t.po, kho: t.kho, tenkho: t.ten, diachi: t.diachi || '', tinh: t.tinh || '', do: t.do, pxk: t.pxk, hd: t.hd || '', masp: t.masp || '', tensp: t.tensp || '', sl: t.qty, kg: (S.set.w || 0) * t.qty, hanpo: t.hanpo || '', ktt: S.route[t.kho] || '' }));
-      log('Tracking: ' + await post(rows), 'ok');
-    } catch (e) { log('Gửi tracking lỗi: ' + e.message, 'err'); }
+    $('trpo').disabled = true; log(`Đang gửi ${S.templet.length} DO lên tracking…`);
+    await upload('File PO', S.files.templet || '', poRows());
     $('trpo').disabled = false;
   };
   async function sendTrack() {
     const rows = S.track.filter(r => !r.sent);
     if (!rows.length) return log('Chưa có pallet nào chạy xong ở Lượt 2. Muốn đẩy data file PO thì bấm "Gửi data file PO đã nạp lên tracking".');
-    if (!S.set.sheetUrl) return log('Chưa có link Apps Script của sheet tracking (tab Cài đặt).', 'err');
-    try {
-      const msg = await post(rows.map(r => ({ ...r, note: `Pallet ${r.pal} · Đợt BG ${r.did} · KTT ${r.ktt} · ${r.kt} cm · Serial: ${r.serial}` })));
-      rows.forEach(r => r.sent = Date.now()); save(); renderAll();
-      log(`Đã gửi ${rows.length} pallet lên tracking: ${msg}`, 'ok');
-    } catch (e) { log('Gửi sheet lỗi: ' + e.message, 'err'); }
+    const ok = await upload('Kết quả pallet', rows.map(r => r.pal).join(', '), rows.map(r => ({ ...r, note: `Pallet ${r.pal} · Đợt BG ${r.did} · KTT ${r.ktt} · ${r.kt} cm · Serial: ${r.serial}` })));
+    if (ok) { rows.forEach(r => r.sent = Date.now()); save(); renderAll(); }
   }
   $('trsend').onclick = sendTrack;
   renderAll();
