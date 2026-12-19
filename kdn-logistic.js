@@ -105,7 +105,8 @@
           <button class="btn" id="pdfgo" disabled>Gộp thành 1 file PDF & tải về</button><button class="btn g" id="pdfclr">Xoá danh sách</button></div>
         <div class="box"><h4>Tracking theo NCC</h4>
           <div class="f" id="trinfo"></div>
-          <button class="btn" id="trsend">Gửi dữ liệu mới lên Google Sheet</button>
+          <button class="btn" id="trpo">Gửi data file PO đã nạp lên tracking</button>
+          <button class="btn" id="trsend">Gửi kết quả pallet đã chạy lên tracking</button>
           <button class="btn g" id="trcopy">Copy toàn bộ (dán vào Excel/Sheet)</button>
           <button class="btn g" id="trclr">Xoá các dòng đã gửi</button></div>
       </div>
@@ -187,14 +188,31 @@
     try { await navigator.clipboard.writeText(t); log(`Đã copy ${S.track.length} dòng tracking.`, 'ok'); } catch (e) { log('Không copy được: ' + e.message, 'err'); }
   };
   $('trclr').onclick = () => { const n = S.track.length; S.track = S.track.filter(r => !r.sent); save(); renderAll(); log(`Đã xoá ${n - S.track.length} dòng đã gửi.`); };
+  async function post(rows) {
+    const r = await fetch(S.set.sheetUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ rows }) });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (j && !j.ok) throw new Error(j.error || 'Apps Script báo lỗi');
+    return j && j.result ? j.result.join(' · ') : 'đã gửi';
+  }
+  $('trpo').onclick = async () => {
+    if (!S.templet.length) return log('Chưa nạp file PO phân tuyến/TEMPLET (tab Dữ liệu).', 'err');
+    if (!S.set.sheetUrl) return log('Chưa có link Apps Script (tab Cài đặt).', 'err');
+    if (!confirm(`Gửi ${S.templet.length} DO của file PO lên file tracking ${S.set.ncc}?\nDO đã có trong tracking sẽ chỉ điền thêm ô trống.`)) return;
+    try {
+      $('trpo').disabled = true; log(`Đang gửi ${S.templet.length} DO lên tracking…`);
+      const rows = S.templet.map(t => ({ ncc: S.set.ncc, ngayBk: t.ngayBk || '', po: t.po, kho: t.kho, tenkho: t.ten, diachi: t.diachi || '', tinh: t.tinh || '', do: t.do, pxk: t.pxk, hd: t.hd || '', masp: t.masp || '', tensp: t.tensp || '', sl: t.qty, kg: (S.set.w || 0) * t.qty, hanpo: t.hanpo || '', ktt: S.route[t.kho] || '' }));
+      log('Tracking: ' + await post(rows), 'ok');
+    } catch (e) { log('Gửi tracking lỗi: ' + e.message, 'err'); }
+    $('trpo').disabled = false;
+  };
   async function sendTrack() {
     const rows = S.track.filter(r => !r.sent);
-    if (!rows.length) return log('Không có dòng mới để gửi.');
+    if (!rows.length) return log('Chưa có pallet nào chạy xong ở Lượt 2. Muốn đẩy data file PO thì bấm "Gửi data file PO đã nạp lên tracking".');
     if (!S.set.sheetUrl) return log('Chưa có link Apps Script của sheet tracking (tab Cài đặt).', 'err');
     try {
-      await fetch(S.set.sheetUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ rows: rows.map(r => ({ ...r, note: `Pallet ${r.pal} · Đợt BG ${r.did} · KTT ${r.ktt} · ${r.kt} cm · Serial: ${r.serial}` })) }) });
+      const msg = await post(rows.map(r => ({ ...r, note: `Pallet ${r.pal} · Đợt BG ${r.did} · KTT ${r.ktt} · ${r.kt} cm · Serial: ${r.serial}` })));
       rows.forEach(r => r.sent = Date.now()); save(); renderAll();
-      log(`Đã gửi ${rows.length} dòng lên file tracking ${S.set.ncc} (qua file TRACKING MIỀN HCM).`, 'ok');
+      log(`Đã gửi ${rows.length} pallet lên tracking: ${msg}`, 'ok');
     } catch (e) { log('Gửi sheet lỗi: ' + e.message, 'err'); }
   }
   $('trsend').onclick = sendTrack;
