@@ -237,7 +237,7 @@
         if (r.IsError) { st = r.Message; ok = false; }
         else if (r.Data.deliveryid > 0) { st = 'Đã có đợt bàn giao ' + r.Data.deliveryid; ok = false; }
         else if (!t) { st = 'DO không có trong file PO'; ok = false; }
-        else if (ser.length !== p.QUANTITY) { st = `Serial ${ser.length}/${p.QUANTITY}`; ok = false; }
+        else if (ser.length !== (pk.dequantity || p.QUANTITY)) { st = `Serial ${ser.length}/${pk.dequantity || p.QUANTITY}`; ok = false; }
         plan.push({ pal: p.LOCATIONSYMBOL, rp: p.VOUCHERCONCERN, qty: p.QUANTITY, DO, t, ser, ok, st, sel: ok, res: '' });
       }
       renderPlan(); $('r2b').disabled = !plan.some(x => x.sel);
@@ -302,7 +302,7 @@
       }
       const chk = sc.model.LstProductDetailReceip || [];
       const tot = chk.reduce((a, r) => a + (+r.inputquantity || 0), 0);
-      if (tot !== item.quantity) throw new Error(`Mới quét ${tot}/${item.quantity} SP cho DO ${DO}`);
+      if (tot !== item.dequantity) throw new Error(`Mới quét ${tot}/${item.dequantity} SP cho DO ${DO}`);
       log(`  Đã quét ${tot} serial, hoàn tất kiểm hàng`);
       lastAlert = ''; nav = nextLoad(); sc.btnFinishStore(); apply(sc);
       await navOrAlert(nav, 60000);
