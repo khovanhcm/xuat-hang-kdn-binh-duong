@@ -27,25 +27,17 @@ table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px
 <section class="card">
   <h2>2. Dùng hằng ngày</h2>
   <ol>
-    <li>Mở <a href="https://logistic.thegioididong.com/" target="_blank" rel="noopener">logistic.thegioididong.com</a> và đăng nhập.</li>
-    <li>Bấm bookmark <b>⚡ Xuất hàng KDN</b> → khung công cụ mở ở góc phải dưới.</li>
-    <li>Tab <b>Dữ liệu</b>: chọn cùng lúc các file Excel của đợt xuất — TEMPLET/PO phân tuyến, LIST SERI, Lệnh CO, Kế hoạch chốt (lộ trình). Công cụ tự nhận dạng từng file và nhớ trên máy.</li>
-    <li>Sang từng trang Logistic, mở tab <b>Trang này</b> để chạy thao tác của bước đó. Đổi trang xong bấm lại bookmark nếu khung bị mất.</li>
+    <li>Mở <a href="https://logistic.thegioididong.com/" target="_blank" rel="noopener">logistic.thegioididong.com</a>, đăng nhập, bấm bookmark <b>⚡ Xuất hàng KDN</b> → mở khung điều khiển: bên trái là bảng điều khiển, bên phải là trang Logistic.</li>
+    <li>Tab <b>Dữ liệu</b>: nạp 1 lần các file Excel của đợt — PO phân tuyến/TEMPLET, LIST SERI, Lệnh CO, Kế hoạch chốt.</li>
+    <li><b>Lượt 1</b> – chọn Kho TT phụ trách → <b>Tìm CO & tick sẵn</b>. Tool tick CO, chọn sẵn NV soạn; anh/chị bấm xác nhận tạo yêu cầu.</li>
+    <li>Soạn hàng (DMX WORK) và chia hàng (MWG WHS) trên app như bình thường.</li>
+    <li><b>Lượt 2</b> – <b>Tải danh sách pallet</b> → kiểm tra bảng (DO, kho nhận, SL, đủ serial) → <b>Bắt đầu chạy tự động</b>. Tool chạy lần lượt từng pallet đến hết: tạo đợt bàn giao → quét serial → hoàn tất kiểm hàng → hoàn tất bàn giao → tạo chứng từ → tạo và in bill. Bấm <b>Dừng</b> để ngắt bất cứ lúc nào.</li>
   </ol>
 </section>
 <section class="card">
-  <h2>3. Các bước xuất hàng</h2>
-  <table>
-    <thead><tr><th>#</th><th>Bước</th><th>Nơi làm</th><th>Công cụ làm gì</th></tr></thead>
-    <tbody>
-      <tr><td>1</td><td>Tạo yêu cầu lấy hàng</td><td><span class="tag w">Web</span></td><td>Tick sẵn các CO thuộc Kho TT phụ trách đã chọn. Anh/chị tự bấm Tạo yêu cầu, chọn NV soạn.</td></tr>
-      <tr><td>2</td><td>Soạn hàng (DMX WORK)</td><td><span class="tag a">App</span></td><td>Làm tay.</td></tr>
-      <tr><td>3</td><td>Chia hàng (MWG WHS)</td><td><span class="tag a">App</span></td><td>Làm tay.</td></tr>
-      <tr><td>4</td><td>Kiểm hàng theo pallet</td><td><span class="tag w">Web</span></td><td>Đọc DO ở "Nơi nhận", tự nhập serial từ LIST SERI, bấm Hoàn tất kiểm hàng. Anh/chị tự bấm Hoàn tất bàn giao.</td></tr>
-      <tr><td>5</td><td>Tạo chứng từ vận chuyển</td><td><span class="tag w">Web</span></td><td>Điền trọng lượng 35 kg × SL, số kiện, 37×44×109 (dài × SL), đối tác 561, hình thức 105, MSNV, SĐT, ghi chú PO – DO – phiếu XK – Kho – KTT, kho làm việc. Anh/chị tự bấm Tạo và in bill.</td></tr>
-    </tbody>
-  </table>
-  <p class="hint">Cài đặt mặc định đổi được trong tab Cài đặt của công cụ. Dữ liệu chỉ lưu trong trình duyệt của máy đang dùng.</p>
+  <h2>3. Quy tắc chứng từ</h2>
+  <p>35 kg × SL · số kiện = SL · 37 × 44 × 109 cm (dài × SL) · đối tác 561 · hình thức 105 · họ tên = MSNV · SĐT người nhận · ghi chú: dòng hệ thống + <code>PO- DO - Phiếu XK</code> + <code>Kho … - KTT …</code> · không ghi hoá đơn.</p>
+  <p class="hint">Pallet nào thiếu serial, không có trong file PO hoặc đã có đợt bàn giao sẽ được đánh dấu và không chạy. Đổi cài đặt trong tab Cài đặt. Dữ liệu chỉ lưu trên máy đang dùng.</p>
 </section>
 </main>
 <script>

@@ -1,292 +1,369 @@
-/* Xuất hàng KDN Bình Dương – tự động logistic.thegioididong.com
-   Tool chỉ điền và chọn sẵn. Các nút chốt (Tạo YC, Hoàn tất bàn giao, Tạo và in bill) do người dùng tự bấm. */
+/* Xuất hàng KDN Bình Dương – chạy tự động trên logistic.thegioididong.com (nạp bằng bookmark).
+   Mở khung điều khiển phủ màn hình: bên trái là bảng điều khiển, bên phải là trang Logistic chạy trong khung.
+   Lượt 1: tìm và tick CO, chọn sẵn NV soạn → người dùng bấm xác nhận tạo yêu cầu.
+   Lượt 2: chạy lần lượt từng pallet: tạo đợt bàn giao → quét serial → hoàn tất kiểm hàng → hoàn tất bàn giao
+           → tạo chứng từ vận chuyển → tạo và in bill. */
 (() => {
   const BASE = 'https://khovanhcm.github.io/xuat-hang-kdn-binh-duong/';
-  if (window.__kdnLoaded) { window.__kdnShow && window.__kdnShow(); return; } window.__kdnLoaded = true;
-  const store = { get: async () => { try { return { kdn: JSON.parse(localStorage.getItem('kdn-xuat-hang') || 'null') }; } catch (e) { return {}; } }, set: async o => { try { localStorage.setItem('kdn-xuat-hang', JSON.stringify(o.kdn)); } catch (e) {} } };
-  const needXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'lib/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Không tải được thư viện đọc Excel')); document.head.appendChild(s); });
+  if (window.__kdnLoaded) { window.__kdnShow && window.__kdnShow(); return; }
+  if (!/logistic\.thegioididong\.com$/.test(location.hostname)) { alert('Hãy mở trang Logistic rồi bấm lại bookmark.'); return; }
+  window.__kdnLoaded = true;
 
-  const DEF_SET = { ncc: 'Mutosi', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoLV: '50439', banIn: 1, autoKiem: true, delay: 900 };
-  let S = { templet: [], seri: {}, co: [], route: {}, status: {}, set: { ...DEF_SET }, files: {} };
+  const KEY = 'kdn-xuat-hang';
+  const DEF_SET = { ncc: 'Mutosi', khoXuat: '50439', nvSoan: '83281', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoIn: '50439', banIn: 1 };
+  let S = { templet: [], seri: {}, co: [], route: {}, done: {}, set: { ...DEF_SET }, files: {} };
+  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d) S = { ...S, ...d, set: { ...DEF_SET, ...(d.set || {}) }, done: d.done || {} }; } catch (e) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const norm = s => String(s ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
   const num = s => { const m = String(s ?? '').match(/\d+/); return m ? String(+m[0]) : ''; };
-  const txt = el => (el.innerText ?? el.textContent) || '';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const needXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'lib/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Không tải được thư viện đọc Excel')); document.head.appendChild(s); });
 
-  async function load() { const d = await store.get(); if (d.kdn) S = { ...S, ...d.kdn, set: { ...DEF_SET, ...(d.kdn.set || {}) } }; }
-  function save() { return store.set({ kdn: S }); }
-
-  /* ---------- Đọc file Excel ---------- */
-  function rowsOf(wb) { return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }) })); }
-  function findHeader(rows, need) { return rows.findIndex(r => need.every(k => r.some(c => norm(c).startsWith(norm(k))))); }
-  function col(H, key) { return H.findIndex(c => norm(c).startsWith(norm(key))); }
-
+  /* ================= ĐỌC FILE EXCEL ================= */
+  const findHeader = (R, need) => R.findIndex(r => need.every(k => r.some(c => norm(c).startsWith(norm(k)))));
+  const col = (H, k) => H.findIndex(c => norm(c).startsWith(norm(k)));
   function parseFile(name, wb) {
     const out = [];
-    for (const sh of rowsOf(wb)) {
-      const R = sh.rows;
-      let h;
+    for (const n of wb.SheetNames) {
+      const R = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }); let h;
       if ((h = findHeader(R, ['Mã OD', 'Thông tin liên hệ người nhận'])) >= 0) {
-        const H = R[h], g = k => col(H, k);
-        const iK = g('Chuỗi'), iT = g('Tên điểm bán'), iL = g('Thông tin liên hệ'), iPO = g('Số PO'), iSO = g('Mã SO'), iDO = g('Mã OD'), iHD = g('Số hóa đơn'), iX = g('Số Phiếu XK'), iSP = g('Mã SP'), iQ = g('Số lượng'), iKi = g('Tổng kiện');
-        const list = R.slice(h + 1).filter(r => num(r[iK]) && num(r[iDO])).map(r => {
+        const H = R[h], g = k => col(H, k), iK = g('Chuỗi'), iT = g('Tên điểm bán'), iL = g('Thông tin liên hệ'), iPO = g('Số PO'), iDO = g('Mã OD'), iX = g('Số Phiếu XK'), iQ = g('Số lượng');
+        S.templet = R.slice(h + 1).filter(r => num(r[iK]) && num(r[iDO])).map(r => {
           const lh = String(r[iL]).split('-').map(x => x.trim()).filter(Boolean);
-          return { kho: num(r[iK]), ten: r[iT], msnv: lh[0] || '', sdt: (lh[lh.length - 1] || '').replace(/\D/g, ''), po: String(r[iPO]).trim(), so: String(r[iSO]).trim(), do: String(r[iDO]).trim(), hd: r[iHD], pxk: String(r[iX]).trim(), sp: r[iSP], qty: +r[iQ] || 0, kien: +r[iKi] || +r[iQ] || 0 };
+          return { kho: num(r[iK]), ten: r[iT], msnv: lh[0] || '', sdt: (lh[lh.length - 1] || '').replace(/\D/g, ''), po: String(r[iPO]).trim(), do: String(r[iDO]).trim(), pxk: String(r[iX]).trim(), qty: +r[iQ] || 0 };
         });
-        S.templet = list; S.files.templet = `${name} (${list.length} DO)`; out.push(`TEMPLET: ${list.length} DO`);
+        S.files.templet = `${name} (${S.templet.length} DO)`; out.push(`PO/TEMPLET: ${S.templet.length} DO`);
       } else if ((h = findHeader(R, ['Delivery', 'ID Serial'])) >= 0) {
-        const H = R[h], iD = col(H, 'Delivery'), iS = col(H, 'ID Serial'), seri = {};
-        let n = 0; for (const r of R.slice(h + 1)) { const d = String(r[iD]).trim(), s = String(r[iS]).trim(); if (d && s) { (seri[d] = seri[d] || []).push(s); n++; } }
-        S.seri = seri; S.files.seri = `${name} (${Object.keys(seri).length} DO, ${n} serial)`; out.push(`LIST SERI: ${n} serial`);
+        const H = R[h], iD = col(H, 'Delivery'), iS = col(H, 'ID Serial'), seri = {}; let c = 0;
+        for (const r of R.slice(h + 1)) { const d = String(r[iD]).trim(), s = String(r[iS]).trim(); if (d && s) { (seri[d] = seri[d] || []).push(s); c++; } }
+        S.seri = seri; S.files.seri = `${name} (${c} serial)`; out.push(`LIST SERI: ${c} serial`);
       } else if ((h = findHeader(R, ['Mã yêu cầu chuyển kho', 'Số lượng'])) >= 0) {
-        const H = R[h], iC = col(H, 'Mã yêu cầu chuyển kho'), iG = col(H, 'Ghi chú'), iN = col(H, 'Kho nhận'), iP = col(H, 'Tên sản phẩm'), iQ = col(H, 'Số lượng');
-        const list = R.slice(h + 1).filter(r => r[iC]).map(r => ({ co: String(r[iC]).trim(), shop: num(String(r[iG]).trim() || r[iN]), sp: r[iP], qty: +r[iQ] || 0 }));
-        S.co = list; S.files.co = `${name} (${new Set(list.map(x => x.co)).size} CO)`; out.push(`Lệnh CO: ${new Set(list.map(x => x.co)).size} mã CO`);
+        const H = R[h], iC = col(H, 'Mã yêu cầu chuyển kho'), iG = col(H, 'Ghi chú'), iN = col(H, 'Kho nhận');
+        S.co = R.slice(h + 1).filter(r => r[iC]).map(r => ({ co: String(r[iC]).trim(), shop: num(String(r[iG]).trim() || r[iN]) }));
+        S.files.co = `${name} (${new Set(S.co.map(x => x.co)).size} CO)`; out.push(`Lệnh CO: ${new Set(S.co.map(x => x.co)).size} CO`);
       } else if ((h = findHeader(R, ['Mã kho nhận'])) >= 0) {
-        const H = R[h], iS = col(H, 'Mã kho nhận'), iT = col(H, 'Tên kho nhận'), iK = H.findIndex(c => norm(c).includes('KHO TT')), iTu = col(H, 'Tuyến');
-        if (iK < 0) continue;
-        const route = {}; for (const r of R.slice(h + 1)) { const s = num(r[iS]); if (s && /^\d+$/.test(String(r[iS]).trim())) route[s] = { ten: r[iT], ktt: String(r[iK]).trim(), tuyen: iTu >= 0 ? r[iTu] : '' }; }
+        const H = R[h], iS = col(H, 'Mã kho nhận'), iK = H.findIndex(c => norm(c).includes('KHO TT'));
+        if (iK < 0) continue; const route = {};
+        for (const r of R.slice(h + 1)) if (/^\d+$/.test(String(r[iS]).trim())) route[num(r[iS])] = String(r[iK]).trim();
         S.route = route; S.files.route = `${name} (${Object.keys(route).length} shop)`; out.push(`Lộ trình: ${Object.keys(route).length} shop`);
       }
     }
     return out;
   }
 
-  /* ---------- Thao tác trên trang ---------- */
-  const visible = el => el && el.offsetParent !== null;
-  function setVal(el, v) {
-    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
-    for (const t of ['input', 'change', 'keyup', 'blur']) el.dispatchEvent(new Event(t, { bubbles: true }));
-  }
-  function pressEnter(el) {
-    for (const t of ['keydown', 'keypress', 'keyup']) el.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-  }
-  function byText(sel, text, root = document) { const t = norm(text); return [...root.querySelectorAll(sel)].filter(visible).find(e => norm(e.textContent).includes(t)); }
-  function fieldAfter(root, label) {
-    const L = norm(label); const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT); let hit = false, n;
-    while ((n = w.nextNode())) {
-      if (!hit && n.children.length === 0 && norm(n.textContent).startsWith(L)) { hit = true; continue; }
-      if (hit && /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) && n.type !== 'hidden' && n.type !== 'checkbox') return n;
-    }
-    return null;
-  }
-  async function setSelect(sel, token) {
-    if (!sel) return false;
-    const opt = [...sel.options].find(o => norm(o.text).includes(norm(token)));
-    if (opt) { sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; }
-    // select2 tải theo từ khoá
-    const box = sel.nextElementSibling && sel.nextElementSibling.querySelector('.select2-selection, .chosen-single');
-    if (!box) return false;
-    box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); box.click(); await sleep(400);
-    const s = document.querySelector('.select2-container--open .select2-search__field, .chosen-with-drop input');
-    if (s) { setVal(s, token); await sleep(1200); }
-    const r = [...document.querySelectorAll('.select2-results__option, .chosen-results li')].find(o => norm(o.textContent).includes(norm(token)));
-    if (r) { r.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); r.click(); return true; }
-    return false;
-  }
-
-  /* ---------- Bước 1: Yêu cầu lấy hàng – tick CO theo lộ trình ---------- */
-  function coForKtt(ktt) {
-    const shops = new Set(Object.entries(S.route).filter(([, v]) => !ktt || v.ktt === ktt).map(([k]) => k));
-    return [...new Set(S.co.filter(x => !ktt || shops.has(x.shop)).map(x => x.co))];
-  }
-  function tickCO(codes) {
-    let ok = 0; const miss = [];
-    for (const c of codes) {
-      const cell = [...document.querySelectorAll('td, div, span, a')].find(e => e.children.length === 0 && e.textContent.trim().startsWith(c));
-      const row = cell && cell.closest('tr');
-      const cb = row && row.querySelector('input[type=checkbox]');
-      if (cb) { if (!cb.checked) cb.click(); ok++; } else miss.push(c);
-    }
-    return { ok, miss };
-  }
-
-  /* ---------- Bước 5: Kiểm hàng – tự nhập serial theo DO ---------- */
-  function doOnPage() {
-    const t = txt(document.body); const i = t.indexOf('Nơi nhận');
-    const seg = i >= 0 ? t.slice(i, i + 300) : t;
-    const m = seg.match(/-{2,}\s*(\d{10})/) || seg.match(/\b(5\d{9})\b/);
-    return m ? m[1] : '';
-  }
-  function scanInput() { return [...document.querySelectorAll('input')].filter(visible).find(e => /mã kiện|kiện\/sp|kiện\/ sp/i.test(e.placeholder || '')); }
-  async function kiemHang(doNo, log) {
-    const list = S.seri[doNo];
-    if (!list || !list.length) return log(`Không có serial cho DO ${doNo} trong file LIST SERI.`, 'err');
-    const inp = scanInput(); if (!inp) return log('Không thấy ô "Nhập/quét mã kiện/sp".', 'err');
-    let n = 0;
-    for (const s of list) {
-      if (txt(document.body).includes(s)) { log(`Đã có: ${s}`); n++; continue; }
-      inp.focus(); setVal(inp, s); pressEnter(inp); await sleep(S.set.delay);
-      if (!txt(document.body).includes(s)) {
-        const btn = inp.parentElement && [...inp.parentElement.querySelectorAll('button, a, span.input-group-btn button')].find(visible);
-        if (btn) { btn.click(); await sleep(S.set.delay); }
-      }
-      if (txt(document.body).includes(s)) { n++; log(`✓ ${s}`); } else log(`✗ Chưa nhận: ${s}`, 'err');
-    }
-    log(`Đã nhập ${n}/${list.length} serial của DO ${doNo}.`, n === list.length ? 'ok' : 'err');
-    if (n === list.length) {
-      S.status[doNo] = { ...(S.status[doNo] || {}), kiem: Date.now() }; await save();
-      if (S.set.autoKiem) { const b = byText('button, a', 'Hoàn tất kiểm hàng'); if (b) { await sleep(500); b.click(); log('Đã bấm "Hoàn tất kiểm hàng". Anh/chị kiểm tra rồi tự bấm "Hoàn tất bàn giao".', 'ok'); } }
-    }
-  }
-
-  /* ---------- Bước 6: Tạo chứng từ vận chuyển ---------- */
-  function voucherModal() {
-    const h = [...document.querySelectorAll('h1,h2,h3,h4,h5,div,span')].filter(visible).find(e => e.children.length === 0 && norm(e.textContent).startsWith('TẠO CHỨNG TỪ VẬN CHUYỂN'));
-    if (!h) return null; let m = h; while (m && !(m.querySelector('textarea') && m.querySelectorAll('input').length > 3)) m = m.parentElement; return m;
-  }
-  function khoOfVoucher() {
-    const rows = [...document.querySelectorAll('tr')].filter(r => { const c = r.querySelector('input[type=checkbox]'); return c && c.checked; });
-    for (const r of rows) { const m = txt(r).match(/\b(\d{3,6})\s*-\s*\1\b/); if (m) return String(+m[1]); }
-    const g = txt(document.body).match(/\b(\d{3,6})\s*-\s*\1\s*-\s*[A-Z]{2,4}_/); return g ? String(+g[1]) : '';
-  }
-  async function dienChungTu(log, khoManual) {
-    const md = voucherModal(); if (!md) return log('Chưa mở form "Tạo chứng từ vận chuyển". Chọn Mã SC rồi bấm "Tạo chứng từ" trước.', 'err');
-    const kho = khoManual || khoOfVoucher(); if (!kho) return log('Không xác định được mã kho nhận. Nhập tay mã kho rồi bấm lại.', 'err');
-    let rows = S.templet.filter(x => x.kho === kho);
-    if (!rows.length) return log(`Kho ${kho} không có trong file TEMPLET.`, 'err');
-    const note = fieldAfter(md, 'Ghi chú'); const pre = note ? note.value : '';
-    const mN = pre.match(/-\s*(\d+)\s*\]/); const nSys = mN ? +mN[1] : 0;
-    const pending = rows.filter(x => S.status[x.do]?.kiem && !S.status[x.do]?.ct);
-    if (pending.length) rows = pending;
-    rows.sort((a, b) => (!!S.status[a.do]?.ct - !!S.status[b.do]?.ct) || ((S.status[a.do]?.kiem || 9e15) - (S.status[b.do]?.kiem || 9e15)));
-    let N = rows.reduce((a, x) => a + x.qty, 0);
-    if (nSys && nSys !== N) {
-      const pick = []; let s = 0; for (const x of rows) { if (s + x.qty <= nSys) { pick.push(x); s += x.qty; } if (s === nSys) break; }
-      log(`Lưu ý: hệ thống ghi ${nSys} SP, kho ${kho} trong TEMPLET có ${N} SP (${rows.length} DO). Đã chọn DO ${pick.map(x => x.do).join(', ')} — anh/chị kiểm tra dòng PO – DO trong ghi chú.`, 'err');
-      if (s === nSys) rows = pick; N = nSys;
-    }
-    const kien = N, st = S.set;
-    const D = st.dim === 'stack' ? st.d * N : st.d;
-    const fill = (lb, v) => { const f = fieldAfter(md, lb); if (f) setVal(f, String(v)); else log(`Không thấy ô "${lb}"`, 'err'); };
-    fill('Trọng lượng', st.w * N); fill('Số lượng kiện', kien); fill('Dài', D); fill('Rộng', st.r); fill('Cao', st.c);
-    const dk = fieldAfter(md, 'Đóng kiện'); if (dk && dk.tagName === 'SELECT') await setSelect(dk, 'gỗ');
-    if (!(await setSelect(fieldAfter(md, 'Đối tác vận chuyển'), st.doiTac))) log(`Chưa chọn được Đối tác ${st.doiTac}`, 'err');
-    await sleep(600);
-    if (!(await setSelect(fieldAfter(md, 'Hình thức vận chuyển'), st.hinhThuc))) log(`Chưa chọn được Hình thức ${st.hinhThuc}`, 'err');
-    const r0 = rows[0]; fill('Họ Tên Người nhận', r0.msnv); fill('SĐT Người nhận', r0.sdt);
-    if (note) {
-      const first = (pre.split('\n')[0] || `Hàng hóa [${st.ncc} - ${N}]`).trim();
-      const ktt = S.route[kho]?.ktt;
-      const lines = [first, ...rows.map(x => `${x.po}- ${x.do} - ${x.pxk}`), `Kho ${kho}${ktt ? ' - KTT ' + ktt : ''}`];
-      setVal(note, lines.join('\n'));
-    }
-    if (!(await setSelect(fieldAfter(md, 'Chọn kho làm việc'), st.khoLV))) log(`Chưa chọn được kho làm việc ${st.khoLV}`, 'err');
-    fill('Số bản in', st.banIn);
-    const btn = byText('button, a', 'Tạo và in bill', md);
-    if (btn && !btn.__kdn) { btn.__kdn = 1; btn.addEventListener('click', () => { rows.forEach(x => S.status[x.do] = { ...(S.status[x.do] || {}), ct: Date.now() }); save(); }); }
-    log(`Đã điền chứng từ kho ${kho}: ${N} SP, ${st.w * N} kg, ${D}×${st.r}×${st.c}, DO ${rows.map(x => x.do).join(', ')}. Anh/chị kiểm tra lại rồi tự bấm "Tạo và in bill".`, 'ok');
-  }
-
-  /* ---------- Giao diện ---------- */
-  const host = document.createElement('div'); host.id = 'kdn-host'; document.documentElement.appendChild(host);
-  const root = host.attachShadow({ mode: 'open' });
+  /* ================= GIAO DIỆN ================= */
+  const ov = document.createElement('div'); ov.id = 'kdn-ov';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;display:flex;background:#0b1640';
+  document.body.appendChild(ov);
+  const side = document.createElement('div'); side.style.cssText = 'width:390px;flex:none;height:100%;background:#fff';
+  const frame = document.createElement('iframe'); frame.style.cssText = 'flex:1;height:100%;border:0;background:#fff';
+  ov.append(side, frame);
+  const root = side.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-  :host{all:initial}
-  *{box-sizing:border-box;font-family:system-ui,"Segoe UI",sans-serif}
-  .fab{position:fixed;right:16px;bottom:16px;font-size:15px!important;z-index:2147483646;background:#16288a;color:#ffd200;border:0;border-radius:24px;padding:10px 16px;font:700 14px system-ui;cursor:pointer;box-shadow:0 4px 14px #0005}
-  .pn{position:fixed;right:16px;bottom:64px;z-index:2147483647;width:380px;max-height:78vh;display:flex;flex-direction:column;background:#fff;color:#0d1640;border-radius:14px;box-shadow:0 10px 40px #0006;font-size:14px;overflow:hidden}
-  .hd{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid #e3e7f3}
-  .hd img{height:30px;border-radius:5px}.hd b{flex:1;font-size:14px}.hd button{background:none;border:0;font-size:20px;cursor:pointer;color:#5a6488}
-  .tabs{display:flex;border-bottom:1px solid #e3e7f3}.tabs button{flex:1;padding:9px;border:0;background:none;cursor:pointer;font:600 13px system-ui;color:#5a6488}.tabs button.on{color:#16288a;box-shadow:inset 0 -3px #ffd200}
-  .bd{padding:12px;overflow:auto;flex:1}
-  .btn{background:#16288a;color:#fff;border:0;border-radius:8px;padding:9px 12px;font:600 13px system-ui;cursor:pointer;width:100%;margin-top:8px}
-  .btn.g{background:#fff;color:#16288a;border:1px solid #c9d0ea}
-  label{display:block;font-size:12px;color:#5a6488;margin:8px 0 3px}
-  input,select{width:100%;padding:7px 9px;border:1px solid #c9d0ea;border-radius:7px;font:14px system-ui}
-  .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-  .ctx{background:#f3f6ff;border-radius:10px;padding:10px;margin-bottom:6px}.ctx h4{margin:0 0 4px;font-size:13px}
-  .f{font-size:12px;color:#5a6488;margin:3px 0}.f b{color:#0d1640}
-  .log{margin-top:10px;font-size:12px;max-height:180px;overflow:auto;border-top:1px solid #e3e7f3;padding-top:6px}
-  .log div{padding:2px 0}.ok{color:#1a7f4b}.err{color:#c2255c}
-  .chk{display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px}.chk input{width:auto}
+  *{box-sizing:border-box;font-family:system-ui,"Segoe UI",Arial,sans-serif}
+  .w{display:flex;flex-direction:column;height:100vh;color:#14213d;font-size:14px}
+  .hd{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:3px solid #f7c600}
+  .hd img{height:34px;border-radius:6px}.hd b{flex:1;font-size:15px;color:#13306b}
+  .hd button{border:0;background:#eef1fa;border-radius:6px;padding:6px 9px;cursor:pointer;font-size:12px;font-weight:700;color:#13306b}
+  .tabs{display:flex;border-bottom:1px solid #e3e7f3}.tabs button{flex:1;padding:9px;border:0;background:none;cursor:pointer;font-weight:700;font-size:13px;color:#5a6488}.tabs .on{color:#13306b;box-shadow:inset 0 -3px #f7c600}
+  .bd{flex:1;overflow:auto;padding:12px}
+  h4{margin:4px 0 6px;color:#13306b;font-size:14px}.box{border:1px solid #e3e7f3;border-radius:10px;padding:10px;margin-bottom:10px}
+  .btn{display:block;width:100%;margin-top:8px;padding:9px;border:0;border-radius:8px;background:#13306b;color:#fff;font-weight:700;cursor:pointer;font-size:13px}
+  .btn.y{background:#f7c600;color:#13306b}.btn.r{background:#c2255c}.btn.g{background:#fff;color:#13306b;border:1px solid #c9d0ea}.btn:disabled{opacity:.5;cursor:default}
+  label{display:block;font-size:12px;color:#5a6488;margin:7px 0 3px}input,select{width:100%;padding:6px 8px;border:1px solid #c9d0ea;border-radius:7px;font-size:14px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .f{font-size:12px;color:#5a6488;margin:3px 0}.f b{color:#14213d}
+  table{width:100%;border-collapse:collapse;font-size:12px}th,td{border-bottom:1px solid #eef1fa;padding:4px 3px;text-align:left;vertical-align:top}th{color:#5a6488}
+  td input{width:auto}.ok{color:#1a8a52}.err{color:#c2255c}.st{font-weight:700}
+  .log{font-size:12px;border-top:1px solid #e3e7f3;max-height:32vh;overflow:auto;padding:6px 12px}.log div{padding:1px 0}
   </style>
-  <button class="fab" id="fab">⚡ Tự động KDN</button>
-  <div class="pn" id="pn" hidden>
-    <div class="hd"><img id="logo" alt="Thợ Điện máy XANH"><b>Xuất hàng KDN Bình Dương</b><button id="x" title="Đóng">×</button></div>
-    <div class="tabs"><button data-t="page" class="on">Trang này</button><button data-t="data">Dữ liệu</button><button data-t="set">Cài đặt</button></div>
+  <div class="w">
+    <div class="hd"><img id="logo" alt="Thợ Điện máy XANH"><b>Xuất hàng KDN Bình Dương</b><button id="mini" title="Thu nhỏ để thao tác trên Logistic">Thu nhỏ</button><button id="close">Đóng</button></div>
+    <div class="tabs"><button data-t="run" class="on">Chạy</button><button data-t="data">Dữ liệu</button><button data-t="set">Cài đặt</button></div>
     <div class="bd">
-      <div data-p="page"><div id="ctx"></div><div class="log" id="log"></div></div>
+      <div data-p="run">
+        <div class="box"><h4>Lượt 1 · Tạo yêu cầu lấy hàng</h4>
+          <label>Kho TT phụ trách (từ kế hoạch chốt)</label><select id="ktt"></select>
+          <button class="btn" id="r1">Tìm CO & tick sẵn</button>
+          <div class="f">Tool tick CO và chọn sẵn NV soạn. Anh/chị kiểm tra trong khung bên phải rồi bấm xác nhận tạo yêu cầu. Sau đó soạn, chia hàng trên app.</div></div>
+        <div class="box"><h4>Lượt 2 · Bàn giao & chứng từ (sau khi chia hàng)</h4>
+          <button class="btn" id="r2a">1. Tải danh sách pallet chờ bàn giao</button>
+          <div id="plist"></div>
+          <button class="btn y" id="r2b" disabled>2. Bắt đầu chạy tự động</button>
+          <button class="btn r" id="stop" disabled>Dừng</button></div>
+      </div>
       <div data-p="data" hidden>
-        <label>Chọn file Excel (TEMPLET, LIST SERI, Lệnh CO, Lộ trình) – chọn nhiều file cùng lúc</label>
-        <input type="file" id="files" multiple accept=".xlsx,.xls,.csv">
-        <div id="fs" style="margin-top:8px"></div>
+        <label>Chọn cùng lúc các file Excel: PO phân tuyến/TEMPLET, LIST SERI, Lệnh CO, Kế hoạch chốt</label>
+        <input type="file" id="files" multiple accept=".xlsx,.xls,.csv"><div id="fs" style="margin-top:8px"></div>
         <button class="btn g" id="clr">Xoá dữ liệu đã nạp</button>
       </div>
       <div data-p="set" hidden>
-        <label>Nhà cung cấp</label><input id="s_ncc">
-        <div class="row3"><div><label>Trọng lượng 1 SP (kg)</label><input id="s_w" type="number"></div><div><label>Dài (cm)</label><input id="s_d" type="number"></div><div><label>Rộng (cm)</label><input id="s_r" type="number"></div></div>
-        <div class="row"><div><label>Cao (cm)</label><input id="s_c" type="number"></div><div><label>Kích thước khi nhiều SP</label><select id="s_dim"><option value="stack">Dài × số SP</option><option value="one">Giữ kích thước 1 kiện</option></select></div></div>
-        <div class="row"><div><label>Mã đối tác vận chuyển</label><input id="s_doiTac"></div><div><label>Mã hình thức vận chuyển</label><input id="s_hinhThuc"></div></div>
-        <div class="row"><div><label>Kho làm việc</label><input id="s_khoLV"></div><div><label>Số bản in</label><input id="s_banIn" type="number"></div></div>
-        <label>Thời gian chờ giữa 2 lần nhập serial (ms)</label><input id="s_delay" type="number">
-        <div class="chk"><input type="checkbox" id="s_autoKiem"> Tự bấm "Hoàn tất kiểm hàng" khi đủ serial</div>
+        <div class="g2"><div><label>Kho xuất / bàn giao</label><input id="s_khoXuat"></div><div><label>NV soạn hàng</label><input id="s_nvSoan"></div></div>
+        <div class="g2"><div><label>Nhà cung cấp</label><input id="s_ncc"></div><div><label>Trọng lượng 1 SP (kg)</label><input id="s_w" type="number"></div></div>
+        <div class="g3"><div><label>Dài</label><input id="s_d" type="number"></div><div><label>Rộng</label><input id="s_r" type="number"></div><div><label>Cao</label><input id="s_c" type="number"></div></div>
+        <label>Kích thước khi nhiều SP</label><select id="s_dim"><option value="stack">Dài × số SP</option><option value="one">Giữ kích thước 1 kiện</option></select>
+        <div class="g3"><div><label>Đối tác VC</label><input id="s_doiTac"></div><div><label>Hình thức</label><input id="s_hinhThuc"></div><div><label>Số bản in</label><input id="s_banIn" type="number"></div></div>
+        <label>Kho chọn máy in</label><input id="s_khoIn">
         <button class="btn" id="sv">Lưu cài đặt</button>
       </div>
     </div>
+    <div class="log" id="log"></div>
   </div>`;
   const $ = id => root.getElementById(id);
-  $('logo').src = BASE + 'logo.jpg';
-  $('logo').onerror = () => $('logo').remove();
-  $('fab').onclick = () => { $('pn').hidden = !$('pn').hidden; if (!$('pn').hidden) renderCtx(); };
-  $('x').onclick = () => $('pn').hidden = true;
+  $('logo').src = BASE + 'logo.jpg'; $('logo').onerror = () => $('logo').remove();
+  const log = (m, c = '') => { const d = document.createElement('div'); d.className = c; d.textContent = new Date().toLocaleTimeString('vi-VN') + ' · ' + m; $('log').prepend(d); };
+  let mini = false;
+  $('mini').onclick = () => { mini = !mini; ov.style.inset = mini ? 'auto 12px 12px auto' : '0'; ov.style.width = mini ? '390px' : ''; ov.style.height = mini ? '70vh' : ''; frame.style.display = mini ? 'none' : ''; $('mini').textContent = mini ? 'Mở rộng' : 'Thu nhỏ'; };
+  $('close').onclick = () => { if (running && !confirm('Đang chạy, đóng sẽ dừng. Đóng?')) return; stopReq = true; ov.style.display = 'none'; };
+  window.__kdnShow = () => { ov.style.display = 'flex'; };
   root.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
     root.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
     root.querySelectorAll('[data-p]').forEach(p => p.hidden = p.dataset.p !== b.dataset.t);
-    if (b.dataset.t === 'page') renderCtx(); if (b.dataset.t === 'data') renderFiles(); if (b.dataset.t === 'set') renderSet();
+    renderAll();
   });
-  function log(msg, cls = '') { const d = document.createElement('div'); d.className = cls; d.textContent = new Date().toLocaleTimeString('vi-VN') + ' · ' + msg; $('log').prepend(d); }
-
-  function renderFiles() {
+  function renderAll() {
     const f = S.files, k = (key, lb) => `<div class="f">${lb}: <b>${esc(f[key] || 'chưa nạp')}</b></div>`;
-    const done = Object.values(S.status).filter(x => x.kiem).length, ct = Object.values(S.status).filter(x => x.ct).length;
-    $('fs').innerHTML = k('templet', 'TEMPLET') + k('seri', 'LIST SERI') + k('co', 'Lệnh CO') + k('route', 'Lộ trình') + `<div class="f">Tiến độ: <b>${done}</b> DO đã kiểm · <b>${ct}</b> DO đã tạo chứng từ</div>`;
+    $('fs').innerHTML = k('templet', 'PO phân tuyến / TEMPLET') + k('seri', 'LIST SERI') + k('co', 'Lệnh CO') + k('route', 'Kế hoạch chốt (lộ trình)');
+    const ktts = [...new Set(Object.values(S.route))].filter(Boolean).sort();
+    $('ktt').innerHTML = `<option value="">Tất cả CO trong file lệnh CO</option>` + ktts.map(x => `<option>${esc(x)}</option>`).join('');
+    Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) e.value = S.set[k]; });
   }
   $('files').onchange = async e => {
     for (const file of e.target.files) {
-      try { await needXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); const r = parseFile(file.name, wb); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
+      try { await needXLSX(); const r = parseFile(file.name, XLSX.read(await file.arrayBuffer(), { type: 'array' })); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
       catch (er) { log(`${file.name}: lỗi ${er.message}`, 'err'); }
     }
-    if (S.templet.length) S.status = Object.fromEntries(Object.entries(S.status).filter(([k]) => S.templet.some(x => x.do === k)));
-    await save(); renderFiles(); e.target.value = '';
+    save(); renderAll(); e.target.value = '';
   };
-  $('clr').onclick = async () => { S = { ...S, templet: [], seri: {}, co: [], route: {}, status: {}, files: {} }; await save(); renderFiles(); };
+  $('clr').onclick = () => { S = { ...S, templet: [], seri: {}, co: [], route: {}, files: {} }; save(); renderAll(); };
+  $('sv').onclick = () => { Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) S.set[k] = e.type === 'number' ? +e.value : e.value.trim(); }); save(); log('Đã lưu cài đặt.', 'ok'); };
+  renderAll();
 
-  const SK = ['ncc', 'w', 'd', 'r', 'c', 'dim', 'doiTac', 'hinhThuc', 'khoLV', 'banIn', 'delay'];
-  function renderSet() { SK.forEach(k => $('s_' + k).value = S.set[k]); $('s_autoKiem').checked = !!S.set.autoKiem; }
-  $('sv').onclick = async () => { SK.forEach(k => { const v = $('s_' + k).value; S.set[k] = $('s_' + k).type === 'number' ? +v : v; }); S.set.autoKiem = $('s_autoKiem').checked; await save(); log('Đã lưu cài đặt.', 'ok'); };
+  /* ================= ĐIỀU KHIỂN KHUNG LOGISTIC ================= */
+  let running = false, stopReq = false, lastAlert = '';
+  const W = () => frame.contentWindow, D = () => frame.contentDocument;
+  async function waitFor(fn, ms = 30000, step = 300) {
+    const t = Date.now();
+    while (Date.now() - t < ms) { if (stopReq) throw new Error('Đã dừng theo yêu cầu'); try { const v = fn(); if (v) return v; } catch (e) {} await sleep(step); }
+    throw new Error('Quá thời gian chờ trang Logistic phản hồi');
+  }
+  function hookFrame() {
+    const w = W(); if (!w || w.__kdnHook) return; w.__kdnHook = 1;
+    w.alert = m => { lastAlert = String(m); log('Logistic: ' + m); };
+    w.confirm = m => { log('Xác nhận: ' + String(m).slice(0, 120)); return true; };
+  }
+  function open(path) {
+    return new Promise((ok, no) => {
+      const t = setTimeout(() => no(new Error('Không mở được ' + path)), 60000);
+      frame.onload = () => { clearTimeout(t); hookFrame(); ok(); };
+      frame.src = path;
+    });
+  }
+  const scopeOf = sel => { const w = W(), e = D().querySelector(sel); return e && w.angular ? w.angular.element(e).scope() : null; };
+  const apply = sc => { try { sc.$apply(); } catch (e) {} };
+  const injector = () => W().angular.element(D().body).injector();
+  function call(factory, name, param) { return new Promise((ok, no) => { try { injector().get(factory).CallServer(name, param, r => r ? ok(r) : no(new Error('Lỗi kết nối máy chủ'))); } catch (e) { no(e); } }); }
+  // khi trang tự chuyển (location.href), chờ trang mới tải xong
+  function nextLoad(ms = 60000) { return new Promise((ok, no) => { const t = setTimeout(() => no(new Error('Trang không chuyển tiếp')), ms); frame.onload = () => { clearTimeout(t); hookFrame(); ok(); }; }); }
+  // chờ trang chuyển tiếp; nếu không chuyển mà có thông báo lỗi thì báo lỗi
+  async function navOrAlert(nav, ms = 60000) {
+    let done = false; nav.then(() => done = true, () => {});
+    const t = Date.now();
+    while (!done) { if (Date.now() - t > ms) throw new Error(lastAlert || 'Trang không chuyển tiếp'); if (stopReq) throw new Error('Đã dừng theo yêu cầu'); await sleep(300); }
+  }
+  const doOf = txt => { const m = String(txt || '').match(/-{2,}\s*(\d{10})/) || String(txt || '').match(/\b(5\d{9})\b/); return m ? m[1] : ''; };
+  frame.addEventListener('load', hookFrame);
+  open('/WareHouse/PaletManage');
 
-  function renderCtx() {
-    const p = location.pathname.toLowerCase(), c = $('ctx');
-    if (p.includes('requestpreparegoods')) {
-      const ktts = [...new Set(Object.values(S.route).map(v => v.ktt))].filter(Boolean).sort();
-      c.innerHTML = `<div class="ctx"><h4>Bước 1 · Chọn CO theo lộ trình</h4><div class="f">Tìm kiếm danh sách "Chưa tạo YC" trước, rồi chọn Kho TT phụ trách.</div>
-        <label>Kho TT phụ trách (từ file lộ trình)</label><select id="ktt"><option value="">Tất cả CO trong file lệnh CO</option>${ktts.map(k => `<option>${esc(k)}</option>`).join('')}</select>
-        <button class="btn" id="go">Tick các CO thuộc lộ trình</button><div class="f">Sau đó anh/chị tự bấm "Tạo yêu cầu" và chọn nhân viên soạn.</div></div>`;
-      c.querySelector('#go').onclick = () => {
-        if (!S.co.length) return log('Chưa nạp file Lệnh CO.', 'err');
-        const codes = coForKtt(c.querySelector('#ktt').value), r = tickCO(codes);
-        log(`Đã tick ${r.ok}/${codes.length} CO.${r.miss.length ? ' Không thấy trên trang: ' + r.miss.join(', ') : ''}`, r.miss.length ? 'err' : 'ok');
-      };
-    } else if (p.includes('tmsdeliverypallet') && scanInput()) {
-      const d = doOnPage(), list = S.seri[d] || [];
-      c.innerHTML = `<div class="ctx"><h4>Bước 5 · Kiểm hàng theo pallet</h4><label>Mã DO (tự đọc từ "Nơi nhận")</label><input id="do" value="${esc(d)}">
-        <div class="f">Serial trong file: <b>${list.length}</b> ${list.map(esc).join(', ')}</div>
-        <button class="btn" id="go">Tự nhập serial</button></div>`;
-      c.querySelector('#go').onclick = () => kiemHang(c.querySelector('#do').value.trim(), log);
-    } else if (p.includes('createtransportvoucher')) {
-      const k = khoOfVoucher();
-      c.innerHTML = `<div class="ctx"><h4>Bước 6 · Tạo chứng từ vận chuyển</h4><div class="f">Tick Mã SC → bấm "Tạo chứng từ" để mở form, rồi bấm nút dưới.</div>
-        <label>Mã kho nhận (tự đọc, sửa nếu sai)</label><input id="kho" value="${esc(k)}">
-        <button class="btn" id="go">Điền chứng từ</button></div>`;
-      c.querySelector('#go').onclick = () => dienChungTu(log, c.querySelector('#kho').value.trim());
-    } else {
-      c.innerHTML = `<div class="ctx"><h4>Chưa có thao tác cho trang này</h4><div class="f">Tool hỗ trợ 3 trang: Yêu cầu lấy hàng · Kiểm hàng theo pallet (TMSDeliveryPallet) · Tạo chứng từ vận chuyển hàng Pallet.</div></div>`;
-    }
+  /* ---------- Lượt 1 ---------- */
+  $('r1').onclick = async () => {
+    if (!S.co.length) return log('Chưa nạp file Lệnh CO.', 'err');
+    const ktt = $('ktt').value, shops = new Set(Object.entries(S.route).filter(([, v]) => !ktt || v === ktt).map(([k]) => k));
+    const codes = new Set(S.co.filter(x => !ktt || shops.has(x.shop)).map(x => x.co));
+    try {
+      stopReq = false; log(`Lượt 1: tìm ${codes.size} CO…`);
+      await open('/RequestPrepare/RequestPrepareGoods');
+      const sc = await waitFor(() => { const s = scopeOf('[ng-model="filter.requestType"]'); return s && s.filter && s.handlePagingGetStoreChangeData ? s : null; });
+      sc.filter.requestType = '2'; try { sc.handlePickupTypeChange(); } catch (e) {}
+      sc.filter.creationStatusID = '0'; if (S.set.khoXuat) sc.filter.FromStoreID = S.set.khoXuat;
+      apply(sc); await sleep(500);
+      sc.model.lstRequestPrepare = null; sc.handlePagingGetStoreChangeData(1); apply(sc);
+      const lst = await waitFor(() => Array.isArray(sc.model.lstRequestPrepare) && sc.model.lstRequestPrepare, 40000);
+      let n = 0; const found = new Set();
+      for (const it of lst) {
+        const vs = (it.VoucherConcerns || []).map(v => String(v.VoucherConcern || '').trim());
+        if (vs.some(v => codes.has(v))) { vs.forEach(v => found.add(v)); if (!it.checkItem) { it.checkItem = true; try { sc.handleCheckItem(it); } catch (e) {} } n++; }
+      }
+      apply(sc);
+      const miss = [...codes].filter(c => !found.has(c));
+      log(`Đã tick ${n} dòng (${found.size}/${codes.size} CO).${miss.length ? ' Không thấy: ' + miss.slice(0, 15).join(', ') + (miss.length > 15 ? '…' : '') : ''}`, miss.length ? 'err' : 'ok');
+      // chọn sẵn NV soạn khi popup chọn nhân viên mở
+      const w = W(); const t0 = Date.now();
+      const iv = setInterval(() => {
+        try {
+          if (Date.now() - t0 > 600000 || W() !== w) return clearInterval(iv);
+          if (sc.model.toggleModalShowPickingUser && String(sc.model.PickingUser) !== S.set.nvSoan) {
+            const j = w.jQuery('#ddlListUserID'); const opt = [...(j[0]?.options || [])].find(o => o.value.replace(/^U/, '') === S.set.nvSoan || o.text.includes(S.set.nvSoan));
+            if (opt) { j.val(opt.value).trigger('change'); } sc.model.PickingUser = opt ? opt.value : S.set.nvSoan; apply(sc);
+            log(`Đã chọn sẵn NV soạn ${S.set.nvSoan}. Anh/chị bấm Xác nhận.`, 'ok');
+          }
+        } catch (e) {}
+      }, 700);
+      log('Kiểm tra danh sách bên phải rồi bấm "Tạo yêu cầu", tool sẽ chọn sẵn NV soạn.', 'ok');
+    } catch (e) { log('Lượt 1 lỗi: ' + e.message, 'err'); }
+  };
+
+  /* ---------- Lượt 2 ---------- */
+  let plan = [];
+  $('r2a').onclick = async () => {
+    try {
+      stopReq = false; $('r2a').disabled = true; log('Đang tải danh sách pallet…');
+      await open('/WareHouse/PaletManage');
+      const sc = await waitFor(() => { const s = scopeOf('[ng-click^="SearchlstPaletIntoStore"]'); return s && s.SearchlstPaletIntoStore ? s : null; });
+      sc.model.lstPaletReportBO = null; sc.SearchlstPaletIntoStore(+S.set.khoXuat); apply(sc);
+      const L = await waitFor(() => Array.isArray(sc.model.lstPaletReportBO) && sc.model.lstPaletReportBO.length && sc.model.lstPaletReportBO, 40000);
+      const pals = L.filter(x => x.RPSTATUS === 'NEW' && x.VOUCHERCONCERN).sort((a, b) => a.LOCATIONSYMBOL.localeCompare(b.LOCATIONSYMBOL));
+      log(`${pals.length} pallet chờ bàn giao. Đang đọc thông tin từng pallet…`);
+      await open('/TMSDelivery/TMSDeliveryPallet?deliveryid=-1');
+      await waitFor(() => scopeOf('[ng-model="model.strPallet"]'));
+      plan = [];
+      for (const p of pals) {
+        const r = await call('TMSDeliveryFactory', 'TMSDelivery_GetDataCreate_ByPallet', { strPallet: p.LOCATIONSYMBOL, DeliveryStoreId: +S.set.khoXuat }).catch(e => ({ IsError: true, Message: e.message }));
+        const pk = r.Data && r.Data.lstpack && r.Data.lstpack[0];
+        const DO = pk ? doOf(pk.storename) : '';
+        const t = S.templet.find(x => x.do === DO), ser = S.seri[DO] || [];
+        let st = '', ok = true;
+        if (r.IsError) { st = r.Message; ok = false; }
+        else if (r.Data.deliveryid > 0) { st = 'Đã có đợt bàn giao ' + r.Data.deliveryid; ok = false; }
+        else if (!t) { st = 'DO không có trong file PO'; ok = false; }
+        else if (ser.length !== p.QUANTITY) { st = `Serial ${ser.length}/${p.QUANTITY}`; ok = false; }
+        plan.push({ pal: p.LOCATIONSYMBOL, rp: p.VOUCHERCONCERN, qty: p.QUANTITY, DO, t, ser, ok, st, sel: ok, res: '' });
+      }
+      renderPlan(); $('r2b').disabled = !plan.some(x => x.sel);
+      log(`Sẵn sàng ${plan.filter(x => x.ok).length}/${plan.length} pallet. Kiểm tra bảng rồi bấm "Bắt đầu chạy tự động".`, 'ok');
+    } catch (e) { log('Lỗi tải pallet: ' + e.message, 'err'); }
+    $('r2a').disabled = false;
+  };
+  function renderPlan() {
+    $('plist').innerHTML = `<table><thead><tr><th></th><th>Pallet</th><th>Kho nhận / DO</th><th>SL</th><th>Trạng thái</th></tr></thead><tbody>${plan.map((x, i) =>
+      `<tr><td><input type="checkbox" data-i="${i}" ${x.sel ? 'checked' : ''} ${x.ok ? '' : 'disabled'}></td><td>${esc(x.pal)}</td><td>${esc(x.t ? x.t.kho + ' · ' + x.t.msnv : '')}<div class="f">${esc(x.DO)}</div></td><td>${x.qty}</td><td class="st ${x.res === 'Xong' ? 'ok' : (!x.ok || /Lỗi/.test(x.res)) ? 'err' : ''}">${esc(x.res || x.st || 'Chờ')}</td></tr>`).join('')}</tbody></table>`;
+    $('plist').querySelectorAll('input[data-i]').forEach(c => c.onchange = () => { plan[+c.dataset.i].sel = c.checked; $('r2b').disabled = running || !plan.some(x => x.sel); });
   }
 
-  window.__kdnShow = () => { $('pn').hidden = false; renderCtx(); };
-  load().then(() => { window.__kdnShow(); let last = ''; setInterval(() => { const k = location.href + (scanInput() ? 1 : 0) + (voucherModal() ? 1 : 0); if (k !== last) { last = k; if (!$('pn').hidden) renderCtx(); } }, 1500); });
+  $('r2b').onclick = async () => {
+    const todo = plan.filter(x => x.sel && x.ok && x.res !== 'Xong');
+    if (!todo.length) return;
+    if (!confirm(`Chạy tự động ${todo.length} pallet (${todo.reduce((a, x) => a + x.qty, 0)} SP)?\nTool sẽ tự Hoàn tất bàn giao và Tạo + in bill cho từng pallet.`)) return;
+    running = true; stopReq = false; $('r2b').disabled = true; $('stop').disabled = false; $('r2a').disabled = true;
+    let okN = 0;
+    for (const x of todo) {
+      if (stopReq) break;
+      try { x.res = 'Đang chạy…'; renderPlan(); await runPallet(x); x.res = 'Xong'; okN++; S.done[x.pal] = { do: x.DO, at: Date.now(), ct: x.ct || '' }; save(); }
+      catch (e) { x.res = 'Lỗi: ' + e.message; log(`${x.pal}: ${e.message}`, 'err'); renderPlan(); if (!stopReq && !confirm(`${x.pal} lỗi: ${e.message}\nBỏ qua pallet này và chạy tiếp?`)) break; }
+      renderPlan();
+    }
+    running = false; $('stop').disabled = true; $('r2a').disabled = false; $('r2b').disabled = !plan.some(x => x.sel && x.ok && x.res !== 'Xong');
+    log(`Hoàn thành ${okN}/${todo.length} pallet.`, okN === todo.length ? 'ok' : 'err');
+  };
+  $('stop').onclick = () => { stopReq = true; log('Đang dừng sau bước hiện tại…', 'err'); };
+
+  async function runPallet(x) {
+    const set = S.set, t = x.t;
+    log(`▶ ${x.pal} · DO ${x.DO} · kho ${t.kho} · ${x.qty} SP`);
+    // 1. Tạo đợt bàn giao
+    await open('/TMSDelivery/TMSDeliveryPallet?deliveryid=-1');
+    let sc = await waitFor(() => { const s = scopeOf('[ng-model="model.strPallet"]'); return s && s.TMSDelivery_GetDataCreate_ByPallet ? s : null; });
+    sc.model.DeliveryStoreId = +set.khoXuat; sc.model.strPallet = x.pal; sc.model.DeliveryData = null; lastAlert = '';
+    let nav = nextLoad(); sc.TMSDelivery_GetDataCreate_ByPallet(); apply(sc);
+    let navd = false; nav.then(() => navd = true, () => {});
+    const got = await waitFor(() => navd ? 'nav' : (sc.model.DeliveryData || lastAlert) ? 'data' : null, 30000);
+    if (lastAlert && got !== 'nav') throw new Error(lastAlert);
+    if (got === 'data') {
+      const pk = sc.model.DeliveryData.lstpack || [];
+      if (!pk.length || doOf(pk[0].storename) !== x.DO) throw new Error('Thông tin pallet không khớp DO ' + x.DO);
+      nav = nextLoad(); sc.TMSDelivery_Create_ByPallet(); apply(sc);
+      await navOrAlert(nav, 60000);
+    }
+    log(`  Đã tạo đợt bàn giao: ${new URL(frame.contentWindow.location.href).searchParams.get('deliveryid')}`);
+    // 2. Quét serial cho từng dòng chưa đủ
+    for (let loop = 0; loop < 5; loop++) {
+      sc = await waitFor(() => { const s = scopeOf('[ng-click="CallbackToManager()"]'); return s && s.model && s.model.DeliveryData && s.model.DeliveryData.lstpack ? s : null; });
+      const item = sc.model.DeliveryData.lstpack.find(p => p.quantity !== p.dequantity && p.status !== 'EXPORTED');
+      if (!item) break;
+      const DO = doOf(item.storename), ser = S.seri[DO] || [];
+      if (!ser.length) throw new Error('Không có serial cho DO ' + DO);
+      sc.btnOpenPopupCheckDetail(item); apply(sc);
+      await waitFor(() => sc.model.LstProductDetail && sc.model.LstProductDetail.length, 30000);
+      await sleep(400);
+      for (const s of ser) {
+        lastAlert = ''; sc.model.barcode = s; sc.btnScanProduct(); apply(sc); await sleep(450);
+        if (lastAlert) throw new Error(`Quét ${s}: ${lastAlert}`);
+      }
+      const chk = sc.model.LstProductDetailReceip || [];
+      const tot = chk.reduce((a, r) => a + (+r.inputquantity || 0), 0);
+      if (tot !== item.quantity) throw new Error(`Mới quét ${tot}/${item.quantity} SP cho DO ${DO}`);
+      log(`  Đã quét ${tot} serial, hoàn tất kiểm hàng`);
+      lastAlert = ''; nav = nextLoad(); sc.btnFinishStore(); apply(sc);
+      await navOrAlert(nav, 60000);
+    }
+    // 3. Hoàn tất bàn giao
+    sc = await waitFor(() => { const s = scopeOf('[ng-click="CallbackToManager()"]'); return s && s.model && s.model.DeliveryData ? s : null; });
+    if (!sc.model.isComplete) {
+      const pk = sc.model.DeliveryData.lstpack || [];
+      if (pk.some(p => p.quantity !== p.dequantity)) throw new Error('Còn dòng chưa quét đủ, không hoàn tất bàn giao');
+      lastAlert = ''; sc.Finish(); apply(sc);
+      log('  Đã bấm Hoàn tất bàn giao, chờ xuất hàng…');
+      const t0 = Date.now();
+      while (true) {
+        await sleep(4000);
+        if (stopReq) throw new Error('Đã dừng theo yêu cầu');
+        sc = scopeOf('[ng-click="CallbackToManager()"]') || sc;
+        if (sc.model.MessageQueue && sc.model.MessageQueue.length) throw new Error('Lỗi xuất hàng: ' + JSON.stringify(sc.model.MessageQueue).slice(0, 200));
+        if (sc.model.isComplete && !sc.model.isProcessing) break;
+        if (Date.now() - t0 > 180000) throw new Error('Xuất hàng quá 3 phút chưa xong, kiểm tra lại trên Logistic');
+        try { sc.Init(sc.model.DeliveryID); apply(sc); } catch (e) {}
+      }
+    }
+    log('  Xuất hàng thành công, tạo chứng từ vận chuyển');
+    // 4. Tạo chứng từ vận chuyển
+    nav = nextLoad(); sc.CreateBillPallet(); apply(sc); await nav;
+    sc = await waitFor(() => { const s = scopeOf('[ng-click="GetStoreChangeByDelivery()"]'); return s && s.model && s.model.groupedData && Object.keys(s.model.groupedData).length ? s : null; }, 40000);
+    const items = Object.values(sc.model.groupedData).flat();
+    if (!items.length) throw new Error('Không có Mã SC để tạo chứng từ');
+    items.forEach(i => i.isselected = true); apply(sc);
+    sc.model.ListTransportType = null; sc.toggleModalShowCreate(true); apply(sc);
+    await waitFor(() => Array.isArray(sc.model.ListTransportType) && sc.model.ListTransportType.length, 30000);
+    const c = sc.model.create, mN = String(c.note || '').match(/-\s*(\d+)\s*\]/), N = mN ? +mN[1] : x.qty;
+    if (!sc.model.ListTransportType.some(o => String(o.TransportTypeID) === set.doiTac)) throw new Error('Không có đối tác ' + set.doiTac + ' cho kho này');
+    c.transporttypeid = String(set.doiTac); sc.handleSetTransportShipingExternal(); apply(sc);
+    if (!(sc.model.ListTransportShippingType || []).some(o => String(o.TransportShippingTypeID) === set.hinhThuc)) throw new Error('Không có hình thức ' + set.hinhThuc);
+    c.transportshippingtypeid = String(set.hinhThuc); sc.handleSetPartnerTransportShiping();
+    const wood = [...D().querySelectorAll('[ng-model="model.create.cus_iswood"] option')].find(o => /gỗ/i.test(o.text) && !/không/i.test(o.text));
+    if (wood) c.cus_iswood = wood.value;
+    const L = set.dim === 'stack' ? set.d * N : set.d;
+    c.weight = set.w * N; c.packagenumber = N; c.totallength = L; c.totalwidth = set.r; c.totalheight = set.c;
+    c.size = +(L * set.r * set.c / 1e6).toFixed(4);
+    c.Receiver = t.msnv; c.ReceiverPhone = t.sdt; c.reportnumber = +set.banIn || 1;
+    const dos = [...new Set([x.DO])].map(d => S.templet.find(r => r.do === d)).filter(Boolean);
+    const ktt = S.route[t.kho];
+    c.note = [String(c.note || '').trim(), ...dos.map(r => `${r.po}- ${r.do} - ${r.pxk}`), `Kho ${t.kho}${ktt ? ' - KTT ' + ktt : ''}`].join('\n');
+    apply(sc);
+    try { const w = W(); ['model.create.transporttypeid', 'model.create.transportshippingtypeid', 'model.create.cus_iswood'].forEach(m => w.jQuery(`[ng-model="${m}"]`).trigger('change.select2')); } catch (e) {}
+    // chọn kho để lấy máy in
+    try {
+      const pe = D().querySelector('suggestselect[resultmodel="objStore"]'); const ps = pe && W().angular.element(pe).scope();
+      if (ps && set.khoIn) { ps.objStore = { STOREID: +set.khoIn, STORENAME: String(set.khoIn), BRANDID: -1, COMPANYID: -1 }; ps.StoreChange(); apply(ps); await sleep(1500); }
+    } catch (e) { log('  Chưa chọn được kho máy in: ' + e.message, 'err'); }
+    log(`  Chứng từ: ${N} SP · ${c.weight} kg · ${L}×${set.r}×${set.c} · NV ${t.msnv} · ${t.sdt}`);
+    lastAlert = ''; sc.CreateTransportVoucher(); apply(sc);
+    const res = await waitFor(() => {
+      if (lastAlert) throw new Error(lastAlert);
+      const tt = D().querySelector('.swal2-title'), hc = D().querySelector('.swal2-html-container, #swal2-html-container, .swal2-content');
+      return tt && /thành công/i.test(tt.textContent) ? (hc ? hc.textContent : 'OK') : null;
+    }, 60000).catch(e => { throw new Error('Tạo chứng từ: ' + e.message); });
+    x.ct = (String(res).match(/\[([^\]]+)\]/) || [])[1] || res;
+    log(`  ✓ ${x.pal}: tạo chứng từ ${x.ct}`, 'ok');
+    await sleep(2500);
+  }
 })();
