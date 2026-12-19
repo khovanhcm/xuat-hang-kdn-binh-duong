@@ -20,8 +20,15 @@ Trang: https://khovanhcm.github.io/xuat-hang-kdn-binh-duong/
 - Họ tên người nhận = MSNV, SĐT lấy từ cột "Thông tin liên hệ người nhận".
 - Ghi chú: dòng hệ thống tự sinh + `PO- DO - Số phiếu XK` từng DO + `Kho <mã> - KTT <kho TT phụ trách>`. Không ghi hoá đơn.
 
+## Tiện ích
+- **Gộp PDF**: tab Tiện ích → chọn các file PDF bill/chứng từ → gộp thành 1 file `Bill_KDN_<NCC>_<ngày>.pdf`.
+- **Tracking theo NCC**: mỗi pallet chạy xong được ghi nhận; hết lượt tool tự gửi lên file tracking của NCC (tìm qua file TRACKING MIỀN HCM KV ANH THỊNH, tab 1.LINK THEO DÕI TRACKKING). Ghi theo cột Mã OD: có rồi thì cập nhật, chưa có thì thêm dòng. Pallet, đợt bàn giao, KTT, kích thước, serial ghi vào cột GHI CHÚ THEO DÕI.
+- Apps Script nhận dữ liệu: `apps-script/Code.gs` (Deploy dạng Web app, dán URL vào tab Cài đặt).
+
 ## Cấu trúc
 - `index.html` — trang hướng dẫn + nút bookmark.
 - `kdn-logistic.js` — script chạy trong trang Logistic (nạp bằng bookmark).
 - `lib/xlsx.full.min.js` — SheetJS 0.18.5.
+- `lib/pdf-lib.min.js` — pdf-lib 1.17.1 (gộp PDF).
+- `apps-script/Code.gs` — Apps Script ghi tracking.
 - `logo.jpg` — logo Thợ Điện máy XANH.

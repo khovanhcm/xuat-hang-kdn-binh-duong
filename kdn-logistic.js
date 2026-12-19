@@ -10,14 +10,15 @@
   window.__kdnLoaded = true;
 
   const KEY = 'kdn-xuat-hang';
-  const DEF_SET = { ncc: 'Mutosi', khoXuat: '50439', nvSoan: '83281', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoIn: '50439', banIn: 1 };
-  let S = { templet: [], seri: {}, co: [], route: {}, done: {}, set: { ...DEF_SET }, files: {} };
-  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d) S = { ...S, ...d, set: { ...DEF_SET, ...(d.set || {}) }, done: d.done || {} }; } catch (e) {}
+  const DEF_SET = { ncc: 'Mutosi', khoXuat: '50439', nvSoan: '83281', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoIn: '50439', banIn: 1, sheetUrl: '' };
+  let S = { templet: [], seri: {}, co: [], route: {}, done: {}, track: [], set: { ...DEF_SET }, files: {} };
+  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d) S = { ...S, ...d, set: { ...DEF_SET, ...(d.set || {}) }, done: d.done || {}, track: d.track || [] }; } catch (e) {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const norm = s => String(s ?? '').toUpperCase().replace(/\s+/g, ' ').trim();
   const num = s => { const m = String(s ?? '').match(/\d+/); return m ? String(+m[0]) : ''; };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const needLib = (name, test) => test() ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'lib/' + name; s.onload = ok; s.onerror = () => no(new Error('Không tải được ' + name)); document.head.appendChild(s); });
   const needXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'lib/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Không tải được thư viện đọc Excel')); document.head.appendChild(s); });
 
   /* ================= ĐỌC FILE EXCEL ================= */
@@ -28,10 +29,13 @@
     for (const n of wb.SheetNames) {
       const R = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }); let h;
       if ((h = findHeader(R, ['Mã OD', 'Thông tin liên hệ người nhận'])) >= 0) {
-        const H = R[h], g = k => col(H, k), iK = g('Chuỗi'), iT = g('Tên điểm bán'), iL = g('Thông tin liên hệ'), iPO = g('Số PO'), iDO = g('Mã OD'), iX = g('Số Phiếu XK'), iQ = g('Số lượng');
+        const H = R[h], g = k => col(H, k), iK = g('Chuỗi'), iT = g('Tên điểm bán'), iL = g('Thông tin liên hệ'), iPO = g('Số PO'), iDO = g('Mã OD'), iX = g('Số Phiếu XK'), iQ = g('Số lượng'),
+          iTG = g('Thời gian gửi'), iDC = g('Địa Chỉ Giao Hàng'), iTi = g('Tỉnh giao hàng đến'), iHD = g('Số hóa đơn'), iSP = g('Mã SP'), iTen = g('Tên hàng hóa'), iHan = g('Hạn PO');
+        const v = (r, i) => i >= 0 ? String(r[i]).trim() : '';
         S.templet = R.slice(h + 1).filter(r => num(r[iK]) && num(r[iDO])).map(r => {
           const lh = String(r[iL]).split('-').map(x => x.trim()).filter(Boolean);
-          return { kho: num(r[iK]), ten: r[iT], msnv: lh[0] || '', sdt: (lh[lh.length - 1] || '').replace(/\D/g, ''), po: String(r[iPO]).trim(), do: String(r[iDO]).trim(), pxk: String(r[iX]).trim(), qty: +r[iQ] || 0 };
+          return { kho: num(r[iK]), ten: r[iT], msnv: lh[0] || '', sdt: (lh[lh.length - 1] || '').replace(/\D/g, ''), po: String(r[iPO]).trim(), do: String(r[iDO]).trim(), pxk: String(r[iX]).trim(), qty: +r[iQ] || 0,
+            ngayBk: v(r, iTG), diachi: v(r, iDC), tinh: v(r, iTi), hd: v(r, iHD), masp: v(r, iSP), tensp: v(r, iTen), hanpo: v(r, iHan) };
         });
         S.files.templet = `${name} (${S.templet.length} DO)`; out.push(`PO/TEMPLET: ${S.templet.length} DO`);
       } else if ((h = findHeader(R, ['Delivery', 'ID Serial'])) >= 0) {
@@ -52,6 +56,7 @@
     return out;
   }
 
+  let pdfFiles = [];
   /* ================= GIAO DIỆN ================= */
   const ov = document.createElement('div'); ov.id = 'kdn-ov';
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;display:flex;background:#0b1640';
@@ -80,7 +85,7 @@
   </style>
   <div class="w">
     <div class="hd"><img id="logo" alt="Thợ Điện máy XANH"><b>Xuất hàng KDN Bình Dương</b><button id="mini" title="Thu nhỏ để thao tác trên Logistic">Thu nhỏ</button><button id="close">Đóng</button></div>
-    <div class="tabs"><button data-t="run" class="on">Chạy</button><button data-t="data">Dữ liệu</button><button data-t="set">Cài đặt</button></div>
+    <div class="tabs"><button data-t="run" class="on">Chạy</button><button data-t="tool">Tiện ích</button><button data-t="data">Dữ liệu</button><button data-t="set">Cài đặt</button></div>
     <div class="bd">
       <div data-p="run">
         <div class="box"><h4>Lượt 1 · Tạo yêu cầu lấy hàng</h4>
@@ -92,6 +97,17 @@
           <div id="plist"></div>
           <button class="btn y" id="r2b" disabled>2. Bắt đầu chạy tự động</button>
           <button class="btn r" id="stop" disabled>Dừng</button></div>
+      </div>
+      <div data-p="tool" hidden>
+        <div class="box"><h4>Gộp file PDF bill / chứng từ</h4>
+          <label>Chọn các file PDF tải từ Logistic (có thể chọn nhiều lần, gộp theo thứ tự trong danh sách)</label>
+          <input type="file" id="pdfs" multiple accept="application/pdf,.pdf"><div id="pdflist"></div>
+          <button class="btn" id="pdfgo" disabled>Gộp thành 1 file PDF & tải về</button><button class="btn g" id="pdfclr">Xoá danh sách</button></div>
+        <div class="box"><h4>Tracking theo NCC</h4>
+          <div class="f" id="trinfo"></div>
+          <button class="btn" id="trsend">Gửi dữ liệu mới lên Google Sheet</button>
+          <button class="btn g" id="trcopy">Copy toàn bộ (dán vào Excel/Sheet)</button>
+          <button class="btn g" id="trclr">Xoá các dòng đã gửi</button></div>
       </div>
       <div data-p="data" hidden>
         <label>Chọn cùng lúc các file Excel: PO phân tuyến/TEMPLET, LIST SERI, Lệnh CO, Kế hoạch chốt</label>
@@ -105,6 +121,7 @@
         <label>Kích thước khi nhiều SP</label><select id="s_dim"><option value="stack">Dài × số SP</option><option value="one">Giữ kích thước 1 kiện</option></select>
         <div class="g3"><div><label>Đối tác VC</label><input id="s_doiTac"></div><div><label>Hình thức</label><input id="s_hinhThuc"></div><div><label>Số bản in</label><input id="s_banIn" type="number"></div></div>
         <label>Kho chọn máy in</label><input id="s_khoIn">
+        <label>Link Apps Script của sheet tracking (Web app URL)</label><input id="s_sheetUrl" placeholder="https://script.google.com/macros/s/…/exec">
         <button class="btn" id="sv">Lưu cài đặt</button>
       </div>
     </div>
@@ -128,7 +145,12 @@
     const ktts = [...new Set(Object.values(S.route))].filter(Boolean).sort();
     $('ktt').innerHTML = `<option value="">Tất cả CO trong file lệnh CO</option>` + ktts.map(x => `<option>${esc(x)}</option>`).join('');
     Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) e.value = S.set[k]; });
+    const nw = S.track.filter(r => !r.sent).length;
+    $('trinfo').innerHTML = `Đã ghi nhận <b>${S.track.length}</b> pallet · chưa gửi lên sheet: <b>${nw}</b>${S.set.sheetUrl ? '' : '<br>Chưa có link Apps Script (tab Cài đặt).'}`;
+    $('pdflist').innerHTML = pdfFiles.map((f, i) => `<div class="f">${i + 1}. ${esc(f.name)}</div>`).join('');
+    $('pdfgo').disabled = pdfFiles.length < 1;
   }
+
   $('files').onchange = async e => {
     for (const file of e.target.files) {
       try { await needXLSX(); const r = parseFile(file.name, XLSX.read(await file.arrayBuffer(), { type: 'array' })); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
@@ -138,6 +160,44 @@
   };
   $('clr').onclick = () => { S = { ...S, templet: [], seri: {}, co: [], route: {}, files: {} }; save(); renderAll(); };
   $('sv').onclick = () => { Object.keys(DEF_SET).forEach(k => { const e = $('s_' + k); if (e) S.set[k] = e.type === 'number' ? +e.value : e.value.trim(); }); save(); log('Đã lưu cài đặt.', 'ok'); };
+  /* ---------- Gộp PDF ---------- */
+  $('pdfs').onchange = e => { pdfFiles.push(...e.target.files); e.target.value = ''; renderAll(); };
+  $('pdfclr').onclick = () => { pdfFiles = []; renderAll(); };
+  $('pdfgo').onclick = async () => {
+    try {
+      $('pdfgo').disabled = true; log(`Đang gộp ${pdfFiles.length} file PDF…`);
+      await needLib('pdf-lib.min.js', () => window.PDFLib);
+      const out = await PDFLib.PDFDocument.create(); let pages = 0;
+      for (const f of pdfFiles) {
+        const src = await PDFLib.PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true });
+        const cp = await out.copyPages(src, src.getPageIndices()); cp.forEach(p => out.addPage(p)); pages += cp.length;
+      }
+      const blob = new Blob([await out.save()], { type: 'application/pdf' });
+      const d = new Date(), stamp = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Bill_KDN_${S.set.ncc}_${stamp}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+      log(`Đã gộp ${pdfFiles.length} file, ${pages} trang → ${a.download}`, 'ok');
+    } catch (e) { log('Gộp PDF lỗi: ' + e.message, 'err'); }
+    renderAll();
+  };
+  /* ---------- Tracking ---------- */
+  const TR_COLS = ['Ngày', 'NCC', 'Pallet', 'DO', 'PO', 'Phiếu XK', 'Kho nhận', 'Tên kho', 'KTT phụ trách', 'SL', 'Serial', 'Kg', 'Kích thước (cm)', 'Mã đợt bàn giao', 'Mã chứng từ VC'];
+  const trRow = r => [r.ngay, r.ncc, r.pal, r.do, r.po, r.pxk, r.kho, r.tenkho, r.ktt, r.sl, r.serial, r.kg, r.kt, r.did, r.ct];
+  $('trcopy').onclick = async () => {
+    const t = [TR_COLS, ...S.track.map(trRow)].map(r => r.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(t); log(`Đã copy ${S.track.length} dòng tracking.`, 'ok'); } catch (e) { log('Không copy được: ' + e.message, 'err'); }
+  };
+  $('trclr').onclick = () => { const n = S.track.length; S.track = S.track.filter(r => !r.sent); save(); renderAll(); log(`Đã xoá ${n - S.track.length} dòng đã gửi.`); };
+  async function sendTrack() {
+    const rows = S.track.filter(r => !r.sent);
+    if (!rows.length) return log('Không có dòng mới để gửi.');
+    if (!S.set.sheetUrl) return log('Chưa có link Apps Script của sheet tracking (tab Cài đặt).', 'err');
+    try {
+      await fetch(S.set.sheetUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ rows: rows.map(r => ({ ...r, note: `Pallet ${r.pal} · Đợt BG ${r.did} · KTT ${r.ktt} · ${r.kt} cm · Serial: ${r.serial}` })) }) });
+      rows.forEach(r => r.sent = Date.now()); save(); renderAll();
+      log(`Đã gửi ${rows.length} dòng lên file tracking ${S.set.ncc} (qua file TRACKING MIỀN HCM).`, 'ok');
+    } catch (e) { log('Gửi sheet lỗi: ' + e.message, 'err'); }
+  }
+  $('trsend').onclick = sendTrack;
   renderAll();
 
   /* ================= ĐIỀU KHIỂN KHUNG LOGISTIC ================= */
@@ -265,6 +325,7 @@
     }
     running = false; $('stop').disabled = true; $('r2a').disabled = false; $('r2b').disabled = !plan.some(x => x.sel && x.ok && x.res !== 'Xong');
     log(`Hoàn thành ${okN}/${todo.length} pallet.`, okN === todo.length ? 'ok' : 'err');
+    if (okN && S.set.sheetUrl) await sendTrack();
   };
   $('stop').onclick = () => { stopReq = true; log('Đang dừng sau bước hiện tại…', 'err'); };
 
@@ -285,7 +346,8 @@
       nav = nextLoad(); sc.TMSDelivery_Create_ByPallet(); apply(sc);
       await navOrAlert(nav, 60000);
     }
-    log(`  Đã tạo đợt bàn giao: ${new URL(frame.contentWindow.location.href).searchParams.get('deliveryid')}`);
+    x.did = new URL(frame.contentWindow.location.href).searchParams.get('deliveryid') || '';
+    log(`  Đã tạo đợt bàn giao: ${x.did}`);
     // 2. Quét serial cho từng dòng chưa đủ
     for (let loop = 0; loop < 5; loop++) {
       sc = await waitFor(() => { const s = scopeOf('[ng-click="CallbackToManager()"]'); return s && s.model && s.model.DeliveryData && s.model.DeliveryData.lstpack ? s : null; });
@@ -364,6 +426,10 @@
     }, 60000).catch(e => { throw new Error('Tạo chứng từ: ' + e.message); });
     x.ct = (String(res).match(/\[([^\]]+)\]/) || [])[1] || res;
     log(`  ✓ ${x.pal}: tạo chứng từ ${x.ct}`, 'ok');
+    const dd = new Date();
+    S.track.push({ ngay: `${String(dd.getDate()).padStart(2, '0')}/${String(dd.getMonth() + 1).padStart(2, '0')}/${dd.getFullYear()}`, ncc: set.ncc, pal: x.pal, do: x.DO, po: t.po, pxk: t.pxk, kho: t.kho, tenkho: t.ten, ktt: ktt || '', sl: N,
+      ngayBk: t.ngayBk || '', diachi: t.diachi || '', tinh: t.tinh || '', hd: t.hd || '', masp: t.masp || '', tensp: t.tensp || '', hanpo: t.hanpo || '', serial: (S.seri[x.DO] || []).join(', '), kg: c.weight, kt: `${L}x${set.r}x${set.c}`, did: x.did || '', ct: x.ct, sent: 0 });
+    save();
     await sleep(2500);
   }
 })();
