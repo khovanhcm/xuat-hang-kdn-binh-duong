@@ -162,7 +162,7 @@
   }
   const scopeOf = sel => { const w = W(), e = D().querySelector(sel); return e && w.angular ? w.angular.element(e).scope() : null; };
   const apply = sc => { try { sc.$apply(); } catch (e) {} };
-  const injector = () => W().angular.element(D().body).injector();
+  const injector = () => { const w = W(), d = D(); const el = d.querySelector('[ng-app]') || d.querySelector('.ng-scope') || d.querySelector('[ng-model]'); return w.angular.element(el).injector(); };
   function call(factory, name, param) { return new Promise((ok, no) => { try { injector().get(factory).CallServer(name, param, r => r ? ok(r) : no(new Error('Lỗi kết nối máy chủ'))); } catch (e) { no(e); } }); }
   // khi trang tự chuyển (location.href), chờ trang mới tải xong
   function nextLoad(ms = 60000) { return new Promise((ok, no) => { const t = setTimeout(() => no(new Error('Trang không chuyển tiếp')), ms); frame.onload = () => { clearTimeout(t); hookFrame(); ok(); }; }); }
