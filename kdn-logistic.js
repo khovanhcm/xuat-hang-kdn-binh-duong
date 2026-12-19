@@ -1,7 +1,10 @@
 /* Xuất hàng KDN Bình Dương – tự động logistic.thegioididong.com
    Tool chỉ điền và chọn sẵn. Các nút chốt (Tạo YC, Hoàn tất bàn giao, Tạo và in bill) do người dùng tự bấm. */
 (() => {
-  if (window.__kdnLoaded) return; window.__kdnLoaded = true;
+  const BASE = 'https://khovanhcm.github.io/xuat-hang-kdn-binh-duong/';
+  if (window.__kdnLoaded) { window.__kdnShow && window.__kdnShow(); return; } window.__kdnLoaded = true;
+  const store = { get: async () => { try { return { kdn: JSON.parse(localStorage.getItem('kdn-xuat-hang') || 'null') }; } catch (e) { return {}; } }, set: async o => { try { localStorage.setItem('kdn-xuat-hang', JSON.stringify(o.kdn)); } catch (e) {} } };
+  const needXLSX = () => window.XLSX ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = BASE + 'lib/xlsx.full.min.js'; s.onload = ok; s.onerror = () => no(new Error('Không tải được thư viện đọc Excel')); document.head.appendChild(s); });
 
   const DEF_SET = { ncc: 'Mutosi', w: 35, d: 37, r: 44, c: 109, dim: 'stack', doiTac: '561', hinhThuc: '105', khoLV: '50439', banIn: 1, autoKiem: true, delay: 900 };
   let S = { templet: [], seri: {}, co: [], route: {}, status: {}, set: { ...DEF_SET }, files: {} };
@@ -11,8 +14,8 @@
   const txt = el => (el.innerText ?? el.textContent) || '';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  async function load() { const d = await chrome.storage.local.get('kdn'); if (d.kdn) S = { ...S, ...d.kdn, set: { ...DEF_SET, ...(d.kdn.set || {}) } }; }
-  function save() { return chrome.storage.local.set({ kdn: S }); }
+  async function load() { const d = await store.get(); if (d.kdn) S = { ...S, ...d.kdn, set: { ...DEF_SET, ...(d.kdn.set || {}) } }; }
+  function save() { return store.set({ kdn: S }); }
 
   /* ---------- Đọc file Excel ---------- */
   function rowsOf(wb) { return wb.SheetNames.map(n => ({ name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false }) })); }
@@ -225,7 +228,8 @@
     </div>
   </div>`;
   const $ = id => root.getElementById(id);
-  $('logo').src = chrome.runtime.getURL('logo.jpg');
+  $('logo').src = BASE + 'logo.jpg';
+  $('logo').onerror = () => $('logo').remove();
   $('fab').onclick = () => { $('pn').hidden = !$('pn').hidden; if (!$('pn').hidden) renderCtx(); };
   $('x').onclick = () => $('pn').hidden = true;
   root.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
@@ -242,7 +246,7 @@
   }
   $('files').onchange = async e => {
     for (const file of e.target.files) {
-      try { const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); const r = parseFile(file.name, wb); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
+      try { await needXLSX(); const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); const r = parseFile(file.name, wb); log(`${file.name}: ${r.join(', ') || 'không nhận dạng được'}`, r.length ? 'ok' : 'err'); }
       catch (er) { log(`${file.name}: lỗi ${er.message}`, 'err'); }
     }
     if (S.templet.length) S.status = Object.fromEntries(Object.entries(S.status).filter(([k]) => S.templet.some(x => x.do === k)));
@@ -283,5 +287,6 @@
     }
   }
 
-  load().then(() => { let last = ''; setInterval(() => { const k = location.href + (scanInput() ? 1 : 0) + (voucherModal() ? 1 : 0); if (k !== last) { last = k; if (!$('pn').hidden) renderCtx(); } }, 1500); });
+  window.__kdnShow = () => { $('pn').hidden = false; renderCtx(); };
+  load().then(() => { window.__kdnShow(); let last = ''; setInterval(() => { const k = location.href + (scanInput() ? 1 : 0) + (voucherModal() ? 1 : 0); if (k !== last) { last = k; if (!$('pn').hidden) renderCtx(); } }, 1500); });
 })();

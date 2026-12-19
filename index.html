@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Xuất hàng KDN Bình Dương</title>
+<style>
+:root{--navy:#13306b;--gold:#f7c600;--ink:#14213d;--mut:#5a6488;--bg:#f4f6fb;--card:#fff;--line:#dfe4f2;--green:#1a8a52}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",Arial,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;max-width:980px;margin:0 auto}
+header img{height:44px;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+header h1{font-size:24px;margin:0;color:var(--navy)}
+main{max-width:980px;margin:0 auto;padding:0 20px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--gold);border-radius:12px;padding:18px 20px;margin-top:16px}
+h2{font-size:19px;margin:0 0 10px;color:var(--navy)}
+.bm{display:inline-block;padding:10px 18px;border-radius:9px;background:var(--gold);color:var(--navy)!important;font-weight:800;text-decoration:none;cursor:grab;font-size:16px}
+ol{margin:0;padding-left:22px}li{margin:6px 0}a{color:var(--navy);font-weight:700}
+.hint{color:var(--mut);font-size:14px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-size:13px}
+.tag{display:inline-block;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:700;color:#fff}.w{background:var(--green)}.a{background:#d9480f}
+</style></head><body>
+<header><img src="logo.jpg" alt="Thợ Điện máy XANH"><h1>Xuất hàng Kinh Doanh Ngoài – Kho Bình Dương</h1></header>
+<main>
+<section class="card">
+  <h2>1. Cài nút bookmark (1 lần trên mỗi máy)</h2>
+  <p>Kéo nút này lên thanh bookmark của Chrome/Edge (bấm <b>Ctrl+Shift+B</b> nếu chưa thấy thanh bookmark):</p>
+  <p><a class="bm" id="bm" href="#">⚡ Xuất hàng KDN</a></p>
+  <p class="hint">Không cần cài tiện ích. Mỗi lần bấm bookmark, công cụ tải bản mới nhất từ trang này.</p>
+</section>
+<section class="card">
+  <h2>2. Dùng hằng ngày</h2>
+  <ol>
+    <li>Mở <a href="https://logistic.thegioididong.com/" target="_blank" rel="noopener">logistic.thegioididong.com</a> và đăng nhập.</li>
+    <li>Bấm bookmark <b>⚡ Xuất hàng KDN</b> → khung công cụ mở ở góc phải dưới.</li>
+    <li>Tab <b>Dữ liệu</b>: chọn cùng lúc các file Excel của đợt xuất — TEMPLET/PO phân tuyến, LIST SERI, Lệnh CO, Kế hoạch chốt (lộ trình). Công cụ tự nhận dạng từng file và nhớ trên máy.</li>
+    <li>Sang từng trang Logistic, mở tab <b>Trang này</b> để chạy thao tác của bước đó. Đổi trang xong bấm lại bookmark nếu khung bị mất.</li>
+  </ol>
+</section>
+<section class="card">
+  <h2>3. Các bước xuất hàng</h2>
+  <table>
+    <thead><tr><th>#</th><th>Bước</th><th>Nơi làm</th><th>Công cụ làm gì</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Tạo yêu cầu lấy hàng</td><td><span class="tag w">Web</span></td><td>Tick sẵn các CO thuộc Kho TT phụ trách đã chọn. Anh/chị tự bấm Tạo yêu cầu, chọn NV soạn.</td></tr>
+      <tr><td>2</td><td>Soạn hàng (DMX WORK)</td><td><span class="tag a">App</span></td><td>Làm tay.</td></tr>
+      <tr><td>3</td><td>Chia hàng (MWG WHS)</td><td><span class="tag a">App</span></td><td>Làm tay.</td></tr>
+      <tr><td>4</td><td>Kiểm hàng theo pallet</td><td><span class="tag w">Web</span></td><td>Đọc DO ở "Nơi nhận", tự nhập serial từ LIST SERI, bấm Hoàn tất kiểm hàng. Anh/chị tự bấm Hoàn tất bàn giao.</td></tr>
+      <tr><td>5</td><td>Tạo chứng từ vận chuyển</td><td><span class="tag w">Web</span></td><td>Điền trọng lượng 35 kg × SL, số kiện, 37×44×109 (dài × SL), đối tác 561, hình thức 105, MSNV, SĐT, ghi chú PO – DO – phiếu XK – Kho – KTT, kho làm việc. Anh/chị tự bấm Tạo và in bill.</td></tr>
+    </tbody>
+  </table>
+  <p class="hint">Cài đặt mặc định đổi được trong tab Cài đặt của công cụ. Dữ liệu chỉ lưu trong trình duyệt của máy đang dùng.</p>
+</section>
+</main>
+<script>
+{
+  const U = location.origin + location.pathname.replace(/index\.html$/, '');
+  const bm = document.getElementById('bm');
+  bm.href = "javascript:(function(){if(!/logistic\\.thegioididong\\.com$/.test(location.hostname)){alert('Hãy mở trang Logistic, đăng nhập rồi bấm lại bookmark này.');return}var s=document.createElement('script');s.src='" + U + "kdn-logistic.js?v='+Date.now();document.body.appendChild(s)})()";
+  bm.addEventListener('click', e => { e.preventDefault(); alert('Kéo nút này lên thanh bookmark, rồi bấm nó khi đang ở trang Logistic.'); });
+}
+</script>
+</body></html>
